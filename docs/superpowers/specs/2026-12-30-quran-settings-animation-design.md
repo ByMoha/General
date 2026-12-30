@@ -77,6 +77,15 @@ the requester's wish, so this needs the DL team's word.
 `quran-settings-loop.mp4` is one round, and repeats without a cut in players that loop. Both are
 1416 × 1624 (4×), 60 fps, on white, drawn by the view's own code.
 
+`quran-settings-in-sheet.mp4` is the whole screen with the animation in the sheet: 1206 × 2622 (3×),
+60 fps, 32.3 s. Behind it is Figma's own export of the Player frame.
+
+In Figma, the loop video sits in the sheet of the Player frame (page "📜 Mushaf V3", section
+"Animation 02"), over a still of its first picture. The sheet's placeholder is 354 × 406 pt, the
+animation's own size, which makes the sheet 620 pt high (it was 668). It plays and repeats in
+prototype view. The Figma connection takes no video and does not play the GIFs it uploads, so a new
+video has to be placed in the Figma app.
+
 ## Approaches
 1. **Native timeline over Figma artwork (chosen).** Cards, slider and touches drawn in code;
    artwork and Arabic labels exported. Sharp, small, and matches Bookmark's structure.
