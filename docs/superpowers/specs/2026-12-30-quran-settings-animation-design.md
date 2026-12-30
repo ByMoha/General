@@ -11,22 +11,23 @@ they open إعدادات المصحف. (Purpose is our reading; not stated by th
 Storyboard: Figma section "Animation 02" (1772:26183), second row. The first version showed each
 setting on its own card; the requester asked for the settings to be applied on a real view.
 
-One Mushaf page (Ad-Duha) stays on screen at one size, 330 × 248, in every frame. Settings open
-20 below it, each choice changes the page, and the page keeps every change. 18.3 s, transparent
+One Mushaf page (Ad-Duha) stays on screen. While reading it is whole, 330 × 404, with its top line
+and the tab bar over it. When the settings open it gets shorter, and keeps that one size, 330 × 262,
+for every setting. Each choice changes the page, and the page keeps every change. 18.3 s, transparent
 background, no phone frame.
 
-**Size: 354 × 392**, 72 taller than the gray rectangle. The requester allowed a taller page for more
-space between the surah name, the basmala, the first line and the edges. The sheet grows by 72.
+**Size: 354 × 406**, 86 taller than the gray rectangle. The requester allowed a taller page for more
+space between the surah name, the basmala, the first line and the edges. The sheet grows by 86.
 
 | # | Moment | Seconds | What changes on the page |
 |---|---|---|---|
-| 1 | Reading, tab bar | 0–1.2 | A touch point taps الإعدادات |
-| 2 | Reading mode | 1.5–4.8 | Mushaf → translation view of verse 1: Arabic, Franco, English |
+| 1 | Reading, tab bar | 0–1.4 | A touch point taps الإعدادات |
+| 2 | Reading mode | 1.8–4.8 | Mushaf → translation view of verse 1: Arabic, Franco, English |
 | 3 | Mushaf colour | 5.1–8.2 | Paper, surah header and verse marks: gold → blue → green |
-| 4 | Line height | 8.5–11.1 | The slider moves up a step at a time; the lines spread |
+| 4 | Line height | 8.5–11.1 | The slider moves up a step at a time; the lines spread, and the first line keeps its place |
 | 5 | Word size | 11.4–13.9 | Two fingers move apart on the page; words grow and rewrap |
 | 6 | Ornament | 14.2–17.6 | مقوّس → مسنن → مستطيل on the page's own surah header |
-| 7 | Reading again | 17.9–18.3 | The settings close; the page rests as it was set |
+| 7 | Reading again | 17.9–18.3 | The settings close; the whole page is back, as it was set |
 
 Nobody taps المصحف again: the Mushaf comes back by itself as the colour setting opens.
 Word size has no Figma frame. It follows the requester's screen recording of the Quran view.
@@ -37,7 +38,8 @@ Green ornament artwork is the Figma gold artwork recoloured with the Mushaf's gr
 ## Rules
 - **Quran text is never typed or redrawn.** Words are cut from the Figma Mushaf
   artwork (Ad-Duha, 1629:85668 and 1797:29052). A word stays whole; verse marks stay after their verse.
-- The page shows only the whole lines it has room for, in the middle of the space under the basmala.
+- A line shows whole or not at all: no word is cut at the edge of the page.
+- The first line stays where it is when the line height changes.
 - Plays once, rests on the whole page. Optional replay button, as in Bookmark.
 - It runs past 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2).
 - Reduce Motion: one still frame, no replay.

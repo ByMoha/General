@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Shows what people can adjust in the Mushaf, on a real Mushaf page: Ad-Duha stays on screen at one
-/// size, the settings open under it, and each choice changes the page: reading mode, colour, line
-/// height, word size, ornament. It ends on the page as it was set.
+/// Shows what people can adjust in the Mushaf, on a real Mushaf page: Ad-Duha fills the picture, the
+/// settings open under it, and each choice changes the page: reading mode, colour, line height, word
+/// size, ornament. It ends on the whole page, as it was set.
 ///
 /// Storyboard: Figma 📜 Quran › section "Animation 02" (1772:26183), second row. It takes the place of
-/// the gray rectangle in the "Check out new features" sheet (1757:54259). Its shape is 354 × 392, 72
+/// the gray rectangle in the "Check out new features" sheet (1757:54259). Its shape is 354 × 406, 86
 /// taller than the rectangle. It scales with its width, and its background is clear.
 ///
 /// The Quran text is never typed or redrawn: whole words are cut from the Figma Mushaf artwork
@@ -140,20 +140,18 @@ struct QuranSettingsView: View {
 
 /// Draws one moment of the animation, in the 354-wide units of the Figma frames.
 ///
-/// There is one Mushaf page: it never leaves, moves or changes size. Settings come up under it and change it, and it
-/// keeps every change.
+/// There is one Mushaf page and it never leaves. It is whole while reading, and keeps one shorter size
+/// for as long as the settings are open under it. It keeps every change.
 private struct Painter {
     let colors: NusukColors
 
     func draw(at t: TimeInterval, paused: Bool, in c: GraphicsContext) {
         page(t, c)
-        panel(t, Spec.firstTabs, c, tabBar)
         panel(t, Spec.modePanel, c, modeControls)
         panel(t, Spec.colourPanel, c, colourControls)
         panel(t, Spec.linePanel, c, lineControls)
-        panel(t, Spec.sizePanel, c) { _, p in draw(Art.titleSize, dy: 215.75, p) }
+        panel(t, Spec.sizePanel, c) { _, p in draw(Art.titleSize, dy: 229.75, p) }
         panel(t, Spec.ornamentPanel, c, ornamentControls)
-        panel(t, Spec.lastTabs, c, tabBar)
         touches(t, c)
         if paused { pausedBadge(c) }
     }
@@ -161,28 +159,50 @@ private struct Painter {
     // MARK: The Mushaf page
 
     private func page(_ t: Double, _ c: GraphicsContext) {
+        let settings = Spec.settings(t)
         let blue = Spec.ramp(t, Spec.blueTap + Spec.tapDown, 0.3)
         let green = Spec.ramp(t, Spec.greenTap + Spec.tapDown, 0.3)
-        let shape = Path(roundedRect: Spec.page, cornerRadius: NusukRadius.md, style: .continuous)
+        let height = Spec.readingHeight + (Spec.settingsHeight - Spec.readingHeight) * settings
+        let shape = Path(roundedRect: CGRect(x: 12, y: 1, width: 330, height: height),
+                         cornerRadius: NusukRadius.md, style: .continuous)
         c.fill(shape, with: .color(colors.surface.white01))
         for (paper, opacity) in papers(blue: blue, green: green) {
             c.fill(shape, with: .color(paper.opacity(opacity)))
         }
-        c.stroke(shape, with: .color(colors.surface.ivory02), lineWidth: Spec.hairline)
-        header(t, blue: blue, green: green, c)
-        draw(Art.basmala, dy: -136.5, c)
 
-        // The Mushaf, or its translation. One is gone before the other shows. The Mushaf comes back
-        // by itself for the settings that follow.
-        let translation = Spec.ramp(t, Spec.translationTap + Spec.tapDown, 0.4) - Spec.ramp(t, Spec.modePanel.out, 0.4)
-        c.drawLayer { layer in
-            if translation < 0.5 {
-                layer.opacity = 1 - translation * 2
-                verses(t, blue: blue, green: green, layer)
-            } else {
-                layer.opacity = translation * 2 - 1
-                translated(layer)
+        var inside = c
+        inside.clip(to: shape)
+        inside.drawLayer { layer in
+            // The page's own top line scrolls away when the settings open.
+            var text = layer
+            text.translateBy(x: 0, y: Spec.topLine * (1 - settings))
+            draw(Art.juz, dy: -59, opacity: 1 - settings, text)
+            draw(Art.surah, dx: -42, dy: -59, opacity: 1 - settings, text)
+            header(t, blue: blue, green: green, text)
+            draw(Art.basmala, dy: -136.5, text)
+
+            // The Mushaf, or its translation. One is gone before the other shows. The Mushaf comes back
+            // by itself for the settings that follow.
+            let translation = Spec.ramp(t, Spec.translationTap + Spec.tapDown, 0.4) - Spec.ramp(t, Spec.modePanel.out, 0.4)
+            text.drawLayer { layer in
+                if translation < 0.5 {
+                    layer.opacity = 1 - translation * 2
+                    let limit = Spec.readingLimit + (Spec.settingsLimit - Spec.readingLimit) * settings
+                    verses(t, limit: limit, blue: blue, green: green, layer)
+                } else {
+                    layer.opacity = translation * 2 - 1
+                    translated(layer)
+                }
             }
+        }
+        c.stroke(shape, with: .color(colors.surface.ivory02), lineWidth: Spec.hairline)
+
+        if settings < 1 {
+            var bar = c
+            bar.clip(to: shape)
+            bar.opacity = 1 - settings
+            bar.translateBy(x: 0, y: 24 * settings)
+            bar.drawLayer { tabBar(t, $0) }
         }
     }
 
@@ -205,7 +225,7 @@ private struct Painter {
         draw(Art.rectangleGreen, opacity: rectangle, c)
     }
 
-    private func verses(_ t: Double, blue: Double, green: Double, _ c: GraphicsContext) {
+    private func verses(_ t: Double, limit: CGFloat, blue: Double, green: Double, _ c: GraphicsContext) {
         // The lines rewrap at once, then the words grow into the new size, as in the Quran view.
         // Every word keeps its place on its line, so none ever crosses another.
         let step = Spec.sizeSteps.lastIndex { t >= $0 } ?? -1
@@ -214,14 +234,18 @@ private struct Painter {
         let size = before + (Spec.sizes[step + 1] - before) * progress
         let gap = 3.5 * Spec.lineSteps.reduce(0) { $0 + Spec.move(t, $1, 0.3) }
 
-        // As many whole lines as the page has room for, in the middle of the space under the basmala.
-        let rows = Spec.rows[step + 1]
+        // The first line keeps its place: larger spacing moves only the lines under it.
         let pitch = 47 * size + gap
-        let first = Spec.textCentre - pitch * CGFloat(rows - 1) / 2
+        let first = Spec.firstLine + 26 * (size - Spec.sizes[0])
 
-        for (word, place) in zip(Art.words, Spec.pages[step + 1]) where place.row < rows {
+        for (word, place) in zip(Art.words, Spec.pages[step + 1]) {
             let left = 177 + place.left * size
             let centre = first + CGFloat(place.row) * pitch
+            // A line shows whole or not at all: no word is ever cut at the edge of the page.
+            let fits = min(1, max(0, 1 - (centre + 23 * size - limit) / 6))
+            guard fits > 0 else { continue }
+            var c = c
+            c.opacity *= fits
             guard word.mark > 0 else {
                 draw(word.sprite, of: word, left: left, centre: centre, scale: size, c)
                 continue
@@ -237,20 +261,20 @@ private struct Painter {
 
     /// The first verse as the translation view shows it: Arabic, Franco, then English.
     private func translated(_ c: GraphicsContext) {
-        c.fill(Path(ellipseIn: CGRect(x: 27.4, y: 111, width: 24, height: 24)),
+        c.fill(Path(ellipseIn: CGRect(x: 27.4, y: 116, width: 24, height: 24)),
                with: .color(colors.surface.pearl03.opacity(0.5)))
-        draw(Art.play, dx: -3.5, dy: 123 - 71.7, c)
-        draw(Art.more, dx: -44, dy: 123 - 71.7, c)
+        draw(Art.play, dx: -3.5, dy: 128 - 71.7, c)
+        draw(Art.more, dx: -44, dy: 128 - 71.7, c)
         let word = Art.words[0], mark = Art.words[1]
         let scale: CGFloat = 0.94
-        draw(mark.sprite, of: mark, left: 326.6 - mark.width * 0.775, centre: 123, scale: 0.775, c)
-        draw(word.sprite, of: word, left: 326.6 - word.width * scale, centre: 159, scale: scale, c)
-        draw(Art.franco, dx: 27.4, dy: 198, c)
-        draw(Art.english, dx: 27.4, dy: 220, c)
+        draw(mark.sprite, of: mark, left: 326.6 - mark.width * 0.775, centre: 128, scale: 0.775, c)
+        draw(word.sprite, of: word, left: 326.6 - word.width * scale, centre: 164, scale: scale, c)
+        draw(Art.franco, dx: 27.4, dy: 203, c)
+        draw(Art.english, dx: 27.4, dy: 225, c)
     }
 
     private func tabBar(_ t: Double, _ c: GraphicsContext) {
-        for box in [CGRect(x: 23.5, y: 300, width: 247, height: 51), CGRect(x: 279.6, y: 300, width: 51, height: 51)] {
+        for box in [CGRect(x: 23.5, y: 337, width: 247, height: 51), CGRect(x: 279.6, y: 337, width: 51, height: 51)] {
             let shape = Path(roundedRect: box, cornerRadius: box.height / 2)
             var shadow = c
             shadow.addFilter(.shadow(color: colors.text.heading.opacity(NusukOpacity.hover), radius: 6, y: 2))
@@ -259,11 +283,14 @@ private struct Painter {
         }
         let down = Spec.tabTap + Spec.tapDown
         let pressed = Spec.ramp(t, down - 0.1, 0.1) * (1 - Spec.ramp(t, down + 0.7, 0.1))
-        c.fill(Path(roundedRect: CGRect(x: 28.5, y: 304.5, width: 62.5, height: 42), cornerRadius: 21),
+        c.fill(Path(roundedRect: CGRect(x: 28.5, y: 341.5, width: 62.5, height: 42), cornerRadius: 21),
                with: .color(colors.surface.pearl03.opacity(0.7 * pressed)))
         for sprite in [Art.tabSettings, Art.tabBookmarks, Art.tabIndex, Art.tabSearch, Art.tabNusuk] {
-            draw(sprite, dy: 170, c)
+            draw(sprite, dy: 207, c)
         }
+        // The home indicator.
+        c.fill(Path(roundedRect: CGRect(x: 117.7, y: 395.4, width: 118.2, height: 4.1), cornerRadius: 2.05),
+               with: .color(colors.surface.ink10))
     }
 
     // MARK: The settings under the page
@@ -282,15 +309,15 @@ private struct Painter {
 
     private func modeControls(_ t: Double, _ c: GraphicsContext) {
         let translation = Spec.ramp(t, Spec.translationTap + Spec.tapDown, 0.15)
-        draw(Art.titleMode, dy: 195, c)
-        choice(CGRect(x: 18.6, y: 298, width: 156.4, height: 84.5), selected: translation, c)
-        choice(CGRect(x: 181.5, y: 298, width: 156.4, height: 84.5), selected: 1 - translation, c)
-        draw(Art.modeTranslation, dy: 192.6, c)
-        draw(Art.modeMushaf, dy: 192.6, c)
+        draw(Art.titleMode, dy: 209, c)
+        choice(CGRect(x: 18.6, y: 312, width: 156.4, height: 84.5), selected: translation, c)
+        choice(CGRect(x: 181.5, y: 312, width: 156.4, height: 84.5), selected: 1 - translation, c)
+        draw(Art.modeTranslation, dy: 206.6, c)
+        draw(Art.modeMushaf, dy: 206.6, c)
     }
 
     private func colourControls(_ t: Double, _ c: GraphicsContext) {
-        draw(Art.titleColour, dy: 153, c)
+        draw(Art.titleColour, dy: 167, c)
         let blue = Spec.ramp(t, Spec.blueTap + Spec.tapDown, 0.15)
         let green = Spec.ramp(t, Spec.greenTap + Spec.tapDown, 0.15)
         let swatches: [(CGFloat, Color, Color, Sprite, Double)] = [
@@ -303,23 +330,23 @@ private struct Painter {
         // The row goes on to the left: it fades at the edge of the picture.
         c.drawLayer { row in
             for (x, fill, mark, sprite, selected) in swatches {
-                let shape = Path(roundedRect: CGRect(x: x, y: 298, width: 72.2, height: 82.1),
+                let shape = Path(roundedRect: CGRect(x: x, y: 312, width: 72.2, height: 82.1),
                                  cornerRadius: Spec.cardRadius, style: .continuous)
                 row.fill(shape, with: .color(colors.surface.white01))
                 row.fill(shape, with: .color(fill))
                 row.stroke(shape, with: .color(colors.surface.ivory02), lineWidth: Spec.hairline)
                 row.stroke(shape, with: .color(mark.opacity(selected)), lineWidth: 1.2)
-                draw(sprite, dy: 150, row)
+                draw(sprite, dy: 164, row)
             }
             row.blendMode = .destinationIn
-            row.fill(Path(CGRect(x: -60, y: 0, width: 414, height: 400)), with: .linearGradient(
+            row.fill(Path(CGRect(x: -60, y: 0, width: 414, height: 426)), with: .linearGradient(
                 Gradient(colors: [.clear, .black]), startPoint: .zero, endPoint: CGPoint(x: 22, y: 0)))
         }
     }
 
     private func lineControls(_ t: Double, _ c: GraphicsContext) {
-        draw(Art.titleLine, dy: 175.75, c)
-        c.fill(Path(roundedRect: CGRect(x: 18.6, y: 298, width: 319.3, height: 34), cornerRadius: Spec.cardRadius,
+        draw(Art.titleLine, dy: 189.75, c)
+        c.fill(Path(roundedRect: CGRect(x: 18.6, y: 312, width: 319.3, height: 34), cornerRadius: Spec.cardRadius,
                     style: .continuous), with: .color(colors.surface.ivory02))
         // Four bars that thicken, gold up to the thumb.
         let thumb = Spec.thumb(t)
@@ -327,7 +354,7 @@ private struct Painter {
             let shape = taper(bar, y: Spec.sliderY)
             c.fill(shape, with: .color(colors.surface.slate07))
             var gold = c
-            gold.clip(to: Path(CGRect(x: 0, y: 0, width: thumb, height: 400)))
+            gold.clip(to: Path(CGRect(x: 0, y: 0, width: thumb, height: 426)))
             gold.fill(shape, with: .color(colors.surface.longing))
         }
         let pill = Path(roundedRect: CGRect(x: thumb - 12.6, y: Spec.sliderY - 7.4, width: 25.2, height: 14.8),
@@ -339,37 +366,37 @@ private struct Painter {
     private func ornamentControls(_ t: Double, _ c: GraphicsContext) {
         let toothed = Spec.ramp(t, Spec.toothedTap + Spec.tapDown, 0.15)
         let rectangle = Spec.ramp(t, Spec.rectangleTap + Spec.tapDown, 0.15)
-        draw(Art.titleOrnament, dy: 161.75, c)
+        draw(Art.titleOrnament, dy: 175.75, c)
         let buttons: [(CGFloat, Sprite, Sprite, Double)] = [
             (18.6, Art.buttonRectangle, Art.buttonRectangleOn, rectangle),
             (127.2, Art.buttonToothed, Art.buttonToothedOn, toothed - rectangle),
             (235.8, Art.buttonCurved, Art.buttonCurvedOn, 1 - toothed),
         ]
         for (x, label, labelOn, on) in buttons {
-            let shape = Path(roundedRect: CGRect(x: x, y: 298, width: 102, height: 31), cornerRadius: 15.5)
+            let shape = Path(roundedRect: CGRect(x: x, y: 312, width: 102, height: 31), cornerRadius: 15.5)
             c.fill(shape, with: .color(colors.surface.ivory02))
             c.fill(shape, with: .color(colors.button.primarySurface.opacity(on)))
-            draw(label, dy: 88.4, opacity: 1 - on, c)
-            draw(labelOn, dy: 88.4, opacity: on, c)
+            draw(label, dy: 102.4, opacity: 1 - on, c)
+            draw(labelOn, dy: 102.4, opacity: on, c)
         }
     }
 
     private func touches(_ t: Double, _ c: GraphicsContext) {
-        touch(Spec.tap(t, at: Spec.tabTap, point: CGPoint(x: 59.8, y: 325.5)), c)
-        touch(Spec.tap(t, at: Spec.translationTap, point: CGPoint(x: 96.8, y: 348.6)), c)
-        touch(Spec.tap(t, at: Spec.blueTap, point: CGPoint(x: 141.7, y: 339)), c)
-        touch(Spec.tap(t, at: Spec.greenTap, point: CGPoint(x: 220.5, y: 339)), c)
+        touch(Spec.tap(t, at: Spec.tabTap, point: CGPoint(x: 59.8, y: 362.5)), c)
+        touch(Spec.tap(t, at: Spec.translationTap, point: CGPoint(x: 96.8, y: 362.6)), c)
+        touch(Spec.tap(t, at: Spec.blueTap, point: CGPoint(x: 141.7, y: 353)), c)
+        touch(Spec.tap(t, at: Spec.greenTap, point: CGPoint(x: 220.5, y: 353)), c)
         touch(Spec.press(t, from: Spec.lineTouch, to: Spec.lineSteps.last! + 0.4,
                          point: CGPoint(x: Spec.thumb(t), y: Spec.sliderY)), c)
         // Two fingers moving apart on the page itself.
         let first = Spec.sizeSteps.first!, last = Spec.sizeSteps.last!
         let spread = Spec.move(t, first - 0.15, last - first + 0.45)
         for side in [-1.0, 1.0] {
-            let point = CGPoint(x: 177 + side * (26 + 66 * spread), y: 172 - side * (18 + 38 * spread))
+            let point = CGPoint(x: 177 + side * (26 + 66 * spread), y: 183 - side * (18 + 38 * spread))
             touch(Spec.press(t, from: Spec.sizeTouch, to: last + 0.4, point: point), c)
         }
-        touch(Spec.tap(t, at: Spec.toothedTap, point: CGPoint(x: 178.2, y: 313.5)), c)
-        touch(Spec.tap(t, at: Spec.rectangleTap, point: CGPoint(x: 69.6, y: 313.5)), c)
+        touch(Spec.tap(t, at: Spec.toothedTap, point: CGPoint(x: 178.2, y: 327.5)), c)
+        touch(Spec.tap(t, at: Spec.rectangleTap, point: CGPoint(x: 69.6, y: 327.5)), c)
     }
 
     // MARK: Parts
@@ -438,12 +465,18 @@ private struct Painter {
 // MARK: - Spec
 
 private enum Spec {
-    /// As wide as the gray rectangle it takes the place of, and 72 taller, so that the page has room.
-    static let canvas = CGSize(width: 354, height: 392)
-    /// The Mushaf page, the same in every frame.
-    static let page = CGRect(x: 12, y: 1, width: 330, height: 248)
-    /// The middle of the space under the basmala.
-    static let textCentre: CGFloat = 172
+    /// As wide as the gray rectangle it takes the place of, and 86 taller, so that the page has room.
+    static let canvas = CGSize(width: 354, height: 406)
+    /// The Mushaf page while reading, and its one size for every setting.
+    static let readingHeight: CGFloat = 404
+    static let settingsHeight: CGFloat = 262
+    /// How far the page's own top line pushes the text down while reading.
+    static let topLine: CGFloat = 20
+    /// The middle of the first line, at the first word size.
+    static let firstLine: CGFloat = 132
+    /// The lowest a line may reach: over the tab bar while reading, and over the edge of the page.
+    static let readingLimit: CGFloat = 310
+    static let settingsLimit: CGFloat = 250
     static let cardRadius: CGFloat = 11.5
     static let hairline: CGFloat = 0.82
     static let touchDiameter: CGFloat = 40
@@ -462,11 +495,13 @@ private enum Spec {
     /// From a touch appearing to the finger being down.
     static let tapDown = 0.5
 
-    /// The tab bar opens the settings, and is back when they close.
-    static let firstTabs = (in: -1.0, out: 1.2)
     static let tabTap = 0.6
-    static let modePanel = (in: 1.45, out: 4.8)
-    static let translationTap = 1.95
+    /// The page gets shorter for the settings, and is whole again when they close.
+    static let open = 1.4
+    static let close = 17.7
+    static func settings(_ t: Double) -> Double { move(t, open, 0.45) - move(t, close, 0.45) }
+    static let modePanel = (in: 1.75, out: 4.8)
+    static let translationTap = 2.2
     static let colourPanel = (in: 5.05, out: 8.2)
     static let blueTap = 5.45
     static let greenTap = 6.65
@@ -479,13 +514,12 @@ private enum Spec {
     static let ornamentPanel = (in: 14.15, out: 17.6)
     static let toothedTap = 14.55
     static let rectangleTap = 15.85
-    static let lastTabs = (in: 17.85, out: 100.0)
-    /// It rests on the page with every change made.
+    /// It rests on the whole page with every change made.
     static let end = 18.3
 
     // MARK: Slider
 
-    static let sliderY: CGFloat = 315
+    static let sliderY: CGFloat = 329
     static let bars: [(x0: CGFloat, x1: CGFloat, h0: CGFloat, h1: CGFloat)] = [
         (29.2, 94.1, 3.2, 4.9), (104, 170.5, 4.4, 6.9), (178.7, 246.7, 5.9, 8.3), (253.3, 323.1, 7.2, 9.9),
     ]
@@ -527,8 +561,6 @@ private enum Spec {
     /// The sizes, and where every word is at each. The first is the Mushaf page as it is.
     static let sizes: [CGFloat] = [0.775, 0.94, 1.12]
     static let pages: [[Place]] = sizes.map(layout)
-    /// How many whole lines the page has room for at each size.
-    static let rows = [3, 2, 2]
 
     /// Fills lines from the right in reading order. A verse mark never starts a line.
     private static func layout(scale: CGFloat) -> [Place] {
@@ -662,35 +694,37 @@ private enum Art {
     static let tabBookmarks = Sprite(1298, 1179, 128, 123, at: 101.5, 140.25)
     static let tabIndex = Sprite(872, 1179, 117, 124, at: 160.75, 142.25)
     static let tabSearch = Sprite(1865, 1035, 98, 132, at: 221, 139.75)
-    static let tabNusuk = Sprite(272, 1650, 75, 73, at: 295.75, 146.5)
-    static let titleMode = Sprite(656, 1650, 266, 71, at: 261.25, 73.5)
+    static let tabNusuk = Sprite(707, 1650, 75, 73, at: 295.75, 146.5)
+    static let titleMode = Sprite(1091, 1650, 266, 71, at: 261.25, 73.5)
     static let modeTranslation = Sprite(609, 2, 364, 224, at: 51.25, 120.25)
     static let modeMushaf = Sprite(243, 2, 364, 226, at: 214.25, 120.25)
-    static let titleColour = Sprite(1478, 1650, 273, 67, at: 259, 116.25)
-    static let colourPurple = Sprite(1753, 1650, 168, 67, at: -37, 201.5)
+    static let titleColour = Sprite(2, 1757, 273, 67, at: 259, 116.25)
+    static let colourPurple = Sprite(277, 1757, 168, 67, at: -37, 201.5)
     static let colourGrey = Sprite(2, 2, 119, 232, at: 48, 160.25)
     static let colourBlue = Sprite(975, 2, 118, 221, at: 127, 160.25)
     static let colourGreen = Sprite(1095, 2, 118, 221, at: 205.75, 160.25)
     static let colourGold = Sprite(123, 2, 118, 232, at: 284.5, 160.25)
-    static let titleLine = Sprite(924, 1650, 281, 70, at: 257, 92.75)
-    static let titleSize = Sprite(349, 1650, 305, 72, at: 251.5, 52.75)
-    static let titleOrnament = Sprite(1207, 1650, 269, 69, at: 260.5, 106.75)
+    static let titleLine = Sprite(1359, 1650, 281, 70, at: 257, 92.75)
+    static let titleSize = Sprite(784, 1650, 305, 72, at: 251.5, 52.75)
+    static let titleOrnament = Sprite(1642, 1650, 269, 69, at: 260.5, 106.75)
     static let curvedGold = Sprite(2, 567, 1113, 154, at: 39.25, 151.5)
     static let curvedBlue = Sprite(2, 723, 1113, 154, at: 39.25, 151.5)
     static let curvedGreen = Sprite(2, 879, 1113, 154, at: 39.25, 151.5)
     static let toothedGreen = Sprite(2, 408, 1157, 157, at: 33.5, 151.5)
     static let basmala = Sprite(1238, 1542, 730, 106, at: 85.75, 203.5)
-    static let play = Sprite(1421, 1757, 40, 46, at: 38.25, 66)
-    static let more = Sprite(1699, 1757, 14, 42, at: 105.75, 66.5)
-    static let english = Sprite(640, 1757, 527, 51, at: 0, -9.25)
-    static let franco = Sprite(1463, 1757, 234, 42, at: -1, -9.25)
+    static let juz = Sprite(473, 1650, 232, 77, at: 258.5, 49.5)
+    static let surah = Sprite(272, 1650, 199, 77, at: 69, 49.5)
+    static let play = Sprite(1866, 1757, 40, 46, at: 38.25, 66)
+    static let more = Sprite(238, 1826, 14, 42, at: 105.75, 66.5)
+    static let english = Sprite(1085, 1757, 527, 51, at: 0, -9.25)
+    static let franco = Sprite(2, 1826, 234, 42, at: -1, -9.25)
     static let rectangleGreen = Sprite(2, 236, 1155, 170, at: 34.25, 149.75)
-    static let buttonRectangle = Sprite(2, 1757, 179, 61, at: 47.25, 218.5)
-    static let buttonRectangleOn = Sprite(183, 1757, 179, 61, at: 47.25, 218.5)
-    static let buttonToothed = Sprite(1169, 1757, 124, 51, at: 162.75, 221)
-    static let buttonToothedOn = Sprite(1295, 1757, 124, 51, at: 162.75, 221)
-    static let buttonCurved = Sprite(364, 1757, 136, 59, at: 269.75, 219)
-    static let buttonCurvedOn = Sprite(502, 1757, 136, 59, at: 269.75, 219)
+    static let buttonRectangle = Sprite(447, 1757, 179, 61, at: 47.25, 218.5)
+    static let buttonRectangleOn = Sprite(628, 1757, 179, 61, at: 47.25, 218.5)
+    static let buttonToothed = Sprite(1614, 1757, 124, 51, at: 162.75, 221)
+    static let buttonToothedOn = Sprite(1740, 1757, 124, 51, at: 162.75, 221)
+    static let buttonCurved = Sprite(809, 1757, 136, 59, at: 269.75, 219)
+    static let buttonCurvedOn = Sprite(947, 1757, 136, 59, at: 269.75, 219)
     static let marksBlue: [Sprite] = [
         Sprite(727, 1434, 101, 106, at: 295, -13.4),
         Sprite(933, 1434, 101, 106, at: 167, -13.4),

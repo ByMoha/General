@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -68,12 +70,12 @@ import sa.nusuk.designlanguage.NusukSpace
 import sa.nusuk.designlanguage.NusukType
 
 /**
- * Shows what people can adjust in the Mushaf, on a real Mushaf page: Ad-Duha stays on screen at one
- * size, the settings open under it, and each choice changes the page: reading mode, colour, line
- * height, word size, ornament. It ends on the page as it was set.
+ * Shows what people can adjust in the Mushaf, on a real Mushaf page: Ad-Duha fills the picture, the
+ * settings open under it, and each choice changes the page: reading mode, colour, line height, word
+ * size, ornament. It ends on the whole page, as it was set.
  *
  * Storyboard: Figma 📜 Quran › section "Animation 02" (1772:26183), second row. It takes the place of
- * the gray rectangle in the "Check out new features" sheet (1757:54259). Its shape is 354 × 392, 72
+ * the gray rectangle in the "Check out new features" sheet (1757:54259). Its shape is 354 × 406, 86
  * taller than the rectangle. It scales with its width, and its background is clear.
  *
  * The Quran text is never typed or redrawn: whole words are cut from the Figma Mushaf artwork
@@ -189,21 +191,19 @@ private fun SettingsReplayButton(label: String, colors: NusukColors, visible: Bo
 /**
  * Draws one moment of the animation, in the 354-wide units of the Figma frames. It never mirrors.
  *
- * There is one Mushaf page: it never leaves, moves or changes size. Settings come up under it and
- * change it, and it keeps every change.
+ * There is one Mushaf page and it never leaves. It is whole while reading, and keeps one shorter size
+ * for as long as the settings are open under it. It keeps every change.
  */
 private class SettingsPainter(private val colors: NusukColors, private val art: ImageBitmap) {
     private val layerPaint = Paint()
 
     fun DrawScope.draw(t: Float, paused: Boolean) {
         page(t)
-        panel(t, SettingsSpec.firstTabs) { tabBar(t) }
         panel(t, SettingsSpec.modePanel) { modeControls(t) }
         panel(t, SettingsSpec.colourPanel) { colourControls(t) }
         panel(t, SettingsSpec.linePanel) { lineControls(t) }
-        panel(t, SettingsSpec.sizePanel) { sprite(SettingsArt.titleSize, dy = 215.75f) }
+        panel(t, SettingsSpec.sizePanel) { sprite(SettingsArt.titleSize, dy = 229.75f) }
         panel(t, SettingsSpec.ornamentPanel) { ornamentControls(t) }
-        panel(t, SettingsSpec.lastTabs) { tabBar(t) }
         touches(t)
         if (paused) pausedBadge()
     }
@@ -211,28 +211,48 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
     // The Mushaf page
 
     private fun DrawScope.page(t: Float) {
+        val settings = SettingsSpec.settings(t)
         val blue = SettingsSpec.ramp(t, SettingsSpec.BLUE_TAP + SettingsSpec.TAP_DOWN, 0.3f)
         val green = SettingsSpec.ramp(t, SettingsSpec.GREEN_TAP + SettingsSpec.TAP_DOWN, 0.3f)
-        val at = SettingsSpec.page.topLeft
-        val size = SettingsSpec.page.size
+        val height = SettingsSpec.READING_HEIGHT +
+            (SettingsSpec.SETTINGS_HEIGHT - SettingsSpec.READING_HEIGHT) * settings
+        val at = Offset(12f, 1f)
+        val size = Size(330f, height)
         val radius = CornerRadius(NusukRadius.Md.value)
         drawRoundRect(colors.surface.white01, at, size, radius)
         // The paper of each Mushaf colour, in the order they are picked.
         drawRoundRect(colors.quran.background, at, size, radius)
         drawRoundRect(SettingsSpec.BluePaper, at, size, radius, alpha = blue * (1f - green))
         drawRoundRect(SettingsSpec.GreenPaper, at, size, radius, alpha = green)
-        drawRoundRect(colors.surface.ivory02, at, size, radius, Stroke(SettingsSpec.HAIRLINE))
-        header(t, blue, green)
-        sprite(SettingsArt.basmala, dy = -136.5f)
 
-        // The Mushaf, or its translation. One is gone before the other shows. The Mushaf comes back by
-        // itself for the settings that follow.
-        val translation = SettingsSpec.ramp(t, SettingsSpec.TRANSLATION_TAP + SettingsSpec.TAP_DOWN, 0.4f) -
-            SettingsSpec.ramp(t, SettingsSpec.modePanel.end, 0.4f)
-        if (translation < 0.5f) {
-            layer(1f - translation * 2f) { verses(t, blue, green) }
-        } else {
-            layer(translation * 2f - 1f) { translated() }
+        val shape = Path().apply { addRoundRect(RoundRect(Rect(at, size), radius)) }
+        clipPath(shape) {
+            // The page's own top line scrolls away when the settings open.
+            translate(0f, SettingsSpec.TOP_LINE * (1f - settings)) {
+                sprite(SettingsArt.juz, dy = -59f, alpha = 1f - settings)
+                sprite(SettingsArt.surah, dx = -42f, dy = -59f, alpha = 1f - settings)
+                header(t, blue, green)
+                sprite(SettingsArt.basmala, dy = -136.5f)
+
+                // The Mushaf, or its translation. One is gone before the other shows. The Mushaf comes
+                // back by itself for the settings that follow.
+                val translation = SettingsSpec.ramp(t, SettingsSpec.TRANSLATION_TAP + SettingsSpec.TAP_DOWN, 0.4f) -
+                    SettingsSpec.ramp(t, SettingsSpec.modePanel.end, 0.4f)
+                if (translation < 0.5f) {
+                    val limit = SettingsSpec.READING_LIMIT +
+                        (SettingsSpec.SETTINGS_LIMIT - SettingsSpec.READING_LIMIT) * settings
+                    layer(1f - translation * 2f) { verses(t, limit, blue, green) }
+                } else {
+                    layer(translation * 2f - 1f) { translated() }
+                }
+            }
+        }
+        drawRoundRect(colors.surface.ivory02, at, size, radius, Stroke(SettingsSpec.HAIRLINE))
+
+        if (settings < 1f) {
+            clipPath(shape) {
+                translate(0f, 24f * settings) { layer(1f - settings) { tabBar(t) } }
+            }
         }
     }
 
@@ -248,7 +268,7 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         sprite(SettingsArt.rectangleGreen, dx, dy, rectangle)
     }
 
-    private fun DrawScope.verses(t: Float, blue: Float, green: Float) {
+    private fun DrawScope.verses(t: Float, limit: Float, blue: Float, green: Float) {
         // The lines rewrap at once, then the words grow into the new size, as in the Quran view.
         // Every word keeps its place on its line, so none ever crosses another.
         val step = SettingsSpec.sizeSteps.indexOfLast { t >= it }
@@ -258,41 +278,41 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         var gap = 0f
         for (at in SettingsSpec.lineSteps) gap += 3.5f * SettingsSpec.move(t, at, 0.3f)
 
-        // As many whole lines as the page has room for, in the middle of the space under the basmala.
-        val rows = SettingsSpec.rows[step + 1]
+        // The first line keeps its place: larger spacing moves only the lines under it.
         val pitch = 47f * size + gap
-        val first = SettingsSpec.TEXT_CENTRE - pitch * (rows - 1) / 2f
+        val first = SettingsSpec.FIRST_LINE + 26f * (size - SettingsSpec.sizes[0])
 
         val page = SettingsSpec.pages[step + 1]
         SettingsArt.words.forEachIndexed { index, word ->
-            if (page[index].row >= rows) return@forEachIndexed
             val left = 177f + page[index].left * size
             val centre = first + page[index].row * pitch
+            // A line shows whole or not at all: no word is ever cut at the edge of the page.
+            val fits = (1f - (centre + 23f * size - limit) / 6f).coerceIn(0f, 1f)
             if (word.mark == 0) {
-                word(word.sprite, word, left, centre, size)
+                word(word.sprite, word, left, centre, size, fits)
             } else {
-                word(word.sprite, word, left, centre, size, 1f - blue)
-                word(SettingsArt.marksBlue[word.mark - 1], word, left, centre, size, blue * (1f - green))
-                word(SettingsArt.marksGreen[word.mark - 1], word, left, centre, size, green)
+                word(word.sprite, word, left, centre, size, fits * (1f - blue))
+                word(SettingsArt.marksBlue[word.mark - 1], word, left, centre, size, fits * blue * (1f - green))
+                word(SettingsArt.marksGreen[word.mark - 1], word, left, centre, size, fits * green)
             }
         }
     }
 
     /** The first verse as the translation view shows it: Arabic, Franco, then English. */
     private fun DrawScope.translated() {
-        drawCircle(colors.surface.pearl03, 12f, Offset(39.4f, 123f), alpha = 0.5f)
-        sprite(SettingsArt.play, -3.5f, 123f - 71.7f)
-        sprite(SettingsArt.more, -44f, 123f - 71.7f)
+        drawCircle(colors.surface.pearl03, 12f, Offset(39.4f, 128f), alpha = 0.5f)
+        sprite(SettingsArt.play, -3.5f, 128f - 71.7f)
+        sprite(SettingsArt.more, -44f, 128f - 71.7f)
         val word = SettingsArt.words[0]
         val mark = SettingsArt.words[1]
-        word(mark.sprite, mark, 326.6f - mark.width * 0.775f, 123f, 0.775f)
-        word(word.sprite, word, 326.6f - word.width * 0.94f, 159f, 0.94f)
-        sprite(SettingsArt.franco, 27.4f, 198f)
-        sprite(SettingsArt.english, 27.4f, 220f)
+        word(mark.sprite, mark, 326.6f - mark.width * 0.775f, 128f, 0.775f)
+        word(word.sprite, word, 326.6f - word.width * 0.94f, 164f, 0.94f)
+        sprite(SettingsArt.franco, 27.4f, 203f)
+        sprite(SettingsArt.english, 27.4f, 225f)
     }
 
     private fun DrawScope.tabBar(t: Float) {
-        for (box in listOf(Rect(23.5f, 300f, 270.5f, 351f), Rect(279.6f, 300f, 330.6f, 351f))) {
+        for (box in listOf(Rect(23.5f, 337f, 270.5f, 388f), Rect(279.6f, 337f, 330.6f, 388f))) {
             // A soft shadow, in rings that add up.
             for (ring in 1..6) {
                 drawRoundRect(
@@ -308,13 +328,15 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         val down = SettingsSpec.TAB_TAP + SettingsSpec.TAP_DOWN
         val pressed = SettingsSpec.ramp(t, down - 0.1f, 0.1f) * (1f - SettingsSpec.ramp(t, down + 0.7f, 0.1f))
         drawRoundRect(
-            colors.surface.pearl03, Offset(28.5f, 304.5f), Size(62.5f, 42f), CornerRadius(21f), alpha = 0.7f * pressed,
+            colors.surface.pearl03, Offset(28.5f, 341.5f), Size(62.5f, 42f), CornerRadius(21f), alpha = 0.7f * pressed,
         )
-        sprite(SettingsArt.tabSettings, dy = 170f)
-        sprite(SettingsArt.tabBookmarks, dy = 170f)
-        sprite(SettingsArt.tabIndex, dy = 170f)
-        sprite(SettingsArt.tabSearch, dy = 170f)
-        sprite(SettingsArt.tabNusuk, dy = 170f)
+        sprite(SettingsArt.tabSettings, dy = 207f)
+        sprite(SettingsArt.tabBookmarks, dy = 207f)
+        sprite(SettingsArt.tabIndex, dy = 207f)
+        sprite(SettingsArt.tabSearch, dy = 207f)
+        sprite(SettingsArt.tabNusuk, dy = 207f)
+        // The home indicator.
+        drawRoundRect(colors.surface.ink10, Offset(117.7f, 395.4f), Size(118.2f, 4.1f), CornerRadius(2.05f))
     }
 
     // The settings under the page
@@ -329,17 +351,17 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
 
     private fun DrawScope.modeControls(t: Float) {
         val translation = SettingsSpec.ramp(t, SettingsSpec.TRANSLATION_TAP + SettingsSpec.TAP_DOWN, 0.15f)
-        sprite(SettingsArt.titleMode, dy = 195f)
-        choice(Rect(18.6f, 298f, 175f, 382.5f), translation)
-        choice(Rect(181.5f, 298f, 337.9f, 382.5f), 1f - translation)
-        sprite(SettingsArt.modeTranslation, dy = 192.6f)
-        sprite(SettingsArt.modeMushaf, dy = 192.6f)
+        sprite(SettingsArt.titleMode, dy = 209f)
+        choice(Rect(18.6f, 312f, 175f, 396.5f), translation)
+        choice(Rect(181.5f, 312f, 337.9f, 396.5f), 1f - translation)
+        sprite(SettingsArt.modeTranslation, dy = 206.6f)
+        sprite(SettingsArt.modeMushaf, dy = 206.6f)
     }
 
     private class Swatch(val x: Float, val fill: Color, val mark: Color, val sprite: Sprite, val selected: Float)
 
     private fun DrawScope.colourControls(t: Float) {
-        sprite(SettingsArt.titleColour, dy = 153f)
+        sprite(SettingsArt.titleColour, dy = 167f)
         val blue = SettingsSpec.ramp(t, SettingsSpec.BLUE_TAP + SettingsSpec.TAP_DOWN, 0.15f)
         val green = SettingsSpec.ramp(t, SettingsSpec.GREEN_TAP + SettingsSpec.TAP_DOWN, 0.15f)
         val none = colors.surface.ivory02
@@ -353,14 +375,14 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         // The row goes on to the left: it fades at the edge of the picture.
         layer(1f) {
             for (swatch in swatches) {
-                val at = Offset(swatch.x, 298f)
+                val at = Offset(swatch.x, 312f)
                 val size = Size(72.2f, 82.1f)
                 val radius = CornerRadius(SettingsSpec.CARD_RADIUS)
                 drawRoundRect(colors.surface.white01, at, size, radius)
                 drawRoundRect(swatch.fill, at, size, radius)
                 drawRoundRect(none, at, size, radius, Stroke(SettingsSpec.HAIRLINE))
                 drawRoundRect(swatch.mark, at, size, radius, Stroke(1.2f), alpha = swatch.selected)
-                sprite(swatch.sprite, dy = 150f)
+                sprite(swatch.sprite, dy = 164f)
             }
             drawRect(
                 Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = 22f),
@@ -370,9 +392,9 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
     }
 
     private fun DrawScope.lineControls(t: Float) {
-        sprite(SettingsArt.titleLine, dy = 175.75f)
+        sprite(SettingsArt.titleLine, dy = 189.75f)
         drawRoundRect(
-            colors.surface.ivory02, Offset(18.6f, 298f), Size(319.3f, 34f), CornerRadius(SettingsSpec.CARD_RADIUS),
+            colors.surface.ivory02, Offset(18.6f, 312f), Size(319.3f, 34f), CornerRadius(SettingsSpec.CARD_RADIUS),
         )
         // Four bars that thicken, gold up to the thumb.
         val y = SettingsSpec.SLIDER_Y
@@ -389,15 +411,15 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
     private fun DrawScope.ornamentControls(t: Float) {
         val toothed = SettingsSpec.ramp(t, SettingsSpec.TOOTHED_TAP + SettingsSpec.TAP_DOWN, 0.15f)
         val rectangle = SettingsSpec.ramp(t, SettingsSpec.RECTANGLE_TAP + SettingsSpec.TAP_DOWN, 0.15f)
-        sprite(SettingsArt.titleOrnament, dy = 161.75f)
+        sprite(SettingsArt.titleOrnament, dy = 175.75f)
 
         fun button(x: Float, label: Sprite, labelOn: Sprite, on: Float) {
-            val at = Offset(x, 298f)
+            val at = Offset(x, 312f)
             val size = Size(102f, 31f)
             drawRoundRect(colors.surface.ivory02, at, size, CornerRadius(15.5f))
             drawRoundRect(colors.button.primarySurface, at, size, CornerRadius(15.5f), alpha = on)
-            sprite(label, dy = 88.4f, alpha = 1f - on)
-            sprite(labelOn, dy = 88.4f, alpha = on)
+            sprite(label, dy = 102.4f, alpha = 1f - on)
+            sprite(labelOn, dy = 102.4f, alpha = on)
         }
         button(18.6f, SettingsArt.buttonRectangle, SettingsArt.buttonRectangleOn, rectangle)
         button(127.2f, SettingsArt.buttonToothed, SettingsArt.buttonToothedOn, toothed - rectangle)
@@ -405,10 +427,10 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
     }
 
     private fun DrawScope.touches(t: Float) {
-        touch(SettingsSpec.tap(t, SettingsSpec.TAB_TAP, Offset(59.8f, 325.5f)))
-        touch(SettingsSpec.tap(t, SettingsSpec.TRANSLATION_TAP, Offset(96.8f, 348.6f)))
-        touch(SettingsSpec.tap(t, SettingsSpec.BLUE_TAP, Offset(141.7f, 339f)))
-        touch(SettingsSpec.tap(t, SettingsSpec.GREEN_TAP, Offset(220.5f, 339f)))
+        touch(SettingsSpec.tap(t, SettingsSpec.TAB_TAP, Offset(59.8f, 362.5f)))
+        touch(SettingsSpec.tap(t, SettingsSpec.TRANSLATION_TAP, Offset(96.8f, 362.6f)))
+        touch(SettingsSpec.tap(t, SettingsSpec.BLUE_TAP, Offset(141.7f, 353f)))
+        touch(SettingsSpec.tap(t, SettingsSpec.GREEN_TAP, Offset(220.5f, 353f)))
         val slider = Offset(SettingsSpec.thumb(t), SettingsSpec.SLIDER_Y)
         touch(SettingsSpec.press(t, SettingsSpec.LINE_TOUCH, SettingsSpec.lineSteps.last() + 0.4f, slider))
         // Two fingers moving apart on the page itself.
@@ -416,11 +438,11 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         val last = SettingsSpec.sizeSteps.last()
         val spread = SettingsSpec.move(t, first - 0.15f, last - first + 0.45f)
         for (side in floatArrayOf(-1f, 1f)) {
-            val point = Offset(177f + side * (26f + 66f * spread), 172f - side * (18f + 38f * spread))
+            val point = Offset(177f + side * (26f + 66f * spread), 183f - side * (18f + 38f * spread))
             touch(SettingsSpec.press(t, SettingsSpec.SIZE_TOUCH, last + 0.4f, point))
         }
-        touch(SettingsSpec.tap(t, SettingsSpec.TOOTHED_TAP, Offset(178.2f, 313.5f)))
-        touch(SettingsSpec.tap(t, SettingsSpec.RECTANGLE_TAP, Offset(69.6f, 313.5f)))
+        touch(SettingsSpec.tap(t, SettingsSpec.TOOTHED_TAP, Offset(178.2f, 327.5f)))
+        touch(SettingsSpec.tap(t, SettingsSpec.RECTANGLE_TAP, Offset(69.6f, 327.5f)))
     }
 
     // Parts
@@ -510,13 +532,19 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
 }
 
 private object SettingsSpec {
-    /** As wide as the gray rectangle it takes the place of, and 72 taller, so that the page has room. */
+    /** As wide as the gray rectangle it takes the place of, and 86 taller, so that the page has room. */
     const val WIDTH = 354f
-    const val HEIGHT = 392f
-    /** The Mushaf page, the same in every frame. */
-    val page = Rect(12f, 1f, 342f, 249f)
-    /** The middle of the space under the basmala. */
-    const val TEXT_CENTRE = 172f
+    const val HEIGHT = 406f
+    /** The Mushaf page while reading, and its one size for every setting. */
+    const val READING_HEIGHT = 404f
+    const val SETTINGS_HEIGHT = 262f
+    /** How far the page's own top line pushes the text down while reading. */
+    const val TOP_LINE = 20f
+    /** The middle of the first line, at the first word size. */
+    const val FIRST_LINE = 132f
+    /** The lowest a line may reach: over the tab bar while reading, and over the edge of the page. */
+    const val READING_LIMIT = 310f
+    const val SETTINGS_LIMIT = 250f
     const val CARD_RADIUS = 11.5f
     const val HAIRLINE = 0.82f
     const val TOUCH_DIAMETER = 40f
@@ -537,11 +565,13 @@ private object SettingsSpec {
 
     class Panel(val start: Float, val end: Float)
 
-    /** The tab bar opens the settings, and is back when they close. */
-    val firstTabs = Panel(-1f, 1.2f)
     const val TAB_TAP = 0.6f
-    val modePanel = Panel(1.45f, 4.8f)
-    const val TRANSLATION_TAP = 1.95f
+    /** The page gets shorter for the settings, and is whole again when they close. */
+    const val OPEN = 1.4f
+    const val CLOSE = 17.7f
+    fun settings(t: Float): Float = move(t, OPEN, 0.45f) - move(t, CLOSE, 0.45f)
+    val modePanel = Panel(1.75f, 4.8f)
+    const val TRANSLATION_TAP = 2.2f
     val colourPanel = Panel(5.05f, 8.2f)
     const val BLUE_TAP = 5.45f
     const val GREEN_TAP = 6.65f
@@ -554,8 +584,7 @@ private object SettingsSpec {
     val ornamentPanel = Panel(14.15f, 17.6f)
     const val TOOTHED_TAP = 14.55f
     const val RECTANGLE_TAP = 15.85f
-    val lastTabs = Panel(17.85f, 100f)
-    /** It rests on the page with every change made. */
+    /** It rests on the whole page with every change made. */
     const val end = 18.3f
 
     fun isDone(elapsedNanos: Long): Boolean = elapsedNanos / 1e9 >= end
@@ -564,7 +593,7 @@ private object SettingsSpec {
 
     class Bar(val x0: Float, val x1: Float, val h0: Float, val h1: Float)
 
-    const val SLIDER_Y = 315f
+    const val SLIDER_Y = 329f
     val bars = listOf(
         Bar(29.2f, 94.1f, 3.2f, 4.9f),
         Bar(104f, 170.5f, 4.4f, 6.9f),
@@ -606,8 +635,6 @@ private object SettingsSpec {
     /** The sizes, and where every word is at each. The first is the Mushaf page as it is. */
     val sizes: List<Float> = listOf(0.775f, 0.94f, 1.12f)
     val pages: List<List<Place>> = sizes.map(::layout)
-    /** How many whole lines the page has room for at each size. */
-    val rows = intArrayOf(3, 2, 2)
 
     /** Fills lines from the right in reading order. A verse mark never starts a line. */
     private fun layout(scale: Float): List<Place> {
@@ -683,35 +710,37 @@ private object SettingsArt {
     val tabBookmarks = Sprite(1298, 1179, 128, 123, 101.5f, 140.25f)
     val tabIndex = Sprite(872, 1179, 117, 124, 160.75f, 142.25f)
     val tabSearch = Sprite(1865, 1035, 98, 132, 221f, 139.75f)
-    val tabNusuk = Sprite(272, 1650, 75, 73, 295.75f, 146.5f)
-    val titleMode = Sprite(656, 1650, 266, 71, 261.25f, 73.5f)
+    val tabNusuk = Sprite(707, 1650, 75, 73, 295.75f, 146.5f)
+    val titleMode = Sprite(1091, 1650, 266, 71, 261.25f, 73.5f)
     val modeTranslation = Sprite(609, 2, 364, 224, 51.25f, 120.25f)
     val modeMushaf = Sprite(243, 2, 364, 226, 214.25f, 120.25f)
-    val titleColour = Sprite(1478, 1650, 273, 67, 259f, 116.25f)
-    val colourPurple = Sprite(1753, 1650, 168, 67, -37f, 201.5f)
+    val titleColour = Sprite(2, 1757, 273, 67, 259f, 116.25f)
+    val colourPurple = Sprite(277, 1757, 168, 67, -37f, 201.5f)
     val colourGrey = Sprite(2, 2, 119, 232, 48f, 160.25f)
     val colourBlue = Sprite(975, 2, 118, 221, 127f, 160.25f)
     val colourGreen = Sprite(1095, 2, 118, 221, 205.75f, 160.25f)
     val colourGold = Sprite(123, 2, 118, 232, 284.5f, 160.25f)
-    val titleLine = Sprite(924, 1650, 281, 70, 257f, 92.75f)
-    val titleSize = Sprite(349, 1650, 305, 72, 251.5f, 52.75f)
-    val titleOrnament = Sprite(1207, 1650, 269, 69, 260.5f, 106.75f)
+    val titleLine = Sprite(1359, 1650, 281, 70, 257f, 92.75f)
+    val titleSize = Sprite(784, 1650, 305, 72, 251.5f, 52.75f)
+    val titleOrnament = Sprite(1642, 1650, 269, 69, 260.5f, 106.75f)
     val curvedGold = Sprite(2, 567, 1113, 154, 39.25f, 151.5f)
     val curvedBlue = Sprite(2, 723, 1113, 154, 39.25f, 151.5f)
     val curvedGreen = Sprite(2, 879, 1113, 154, 39.25f, 151.5f)
     val toothedGreen = Sprite(2, 408, 1157, 157, 33.5f, 151.5f)
     val basmala = Sprite(1238, 1542, 730, 106, 85.75f, 203.5f)
-    val play = Sprite(1421, 1757, 40, 46, 38.25f, 66f)
-    val more = Sprite(1699, 1757, 14, 42, 105.75f, 66.5f)
-    val english = Sprite(640, 1757, 527, 51, 0f, -9.25f)
-    val franco = Sprite(1463, 1757, 234, 42, -1f, -9.25f)
+    val juz = Sprite(473, 1650, 232, 77, 258.5f, 49.5f)
+    val surah = Sprite(272, 1650, 199, 77, 69f, 49.5f)
+    val play = Sprite(1866, 1757, 40, 46, 38.25f, 66f)
+    val more = Sprite(238, 1826, 14, 42, 105.75f, 66.5f)
+    val english = Sprite(1085, 1757, 527, 51, 0f, -9.25f)
+    val franco = Sprite(2, 1826, 234, 42, -1f, -9.25f)
     val rectangleGreen = Sprite(2, 236, 1155, 170, 34.25f, 149.75f)
-    val buttonRectangle = Sprite(2, 1757, 179, 61, 47.25f, 218.5f)
-    val buttonRectangleOn = Sprite(183, 1757, 179, 61, 47.25f, 218.5f)
-    val buttonToothed = Sprite(1169, 1757, 124, 51, 162.75f, 221f)
-    val buttonToothedOn = Sprite(1295, 1757, 124, 51, 162.75f, 221f)
-    val buttonCurved = Sprite(364, 1757, 136, 59, 269.75f, 219f)
-    val buttonCurvedOn = Sprite(502, 1757, 136, 59, 269.75f, 219f)
+    val buttonRectangle = Sprite(447, 1757, 179, 61, 47.25f, 218.5f)
+    val buttonRectangleOn = Sprite(628, 1757, 179, 61, 47.25f, 218.5f)
+    val buttonToothed = Sprite(1614, 1757, 124, 51, 162.75f, 221f)
+    val buttonToothedOn = Sprite(1740, 1757, 124, 51, 162.75f, 221f)
+    val buttonCurved = Sprite(809, 1757, 136, 59, 269.75f, 219f)
+    val buttonCurvedOn = Sprite(947, 1757, 136, 59, 269.75f, 219f)
     val marksBlue = listOf(
         Sprite(727, 1434, 101, 106, 295f, -13.4f),
         Sprite(933, 1434, 101, 106, 167f, -13.4f),
