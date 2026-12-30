@@ -10,27 +10,64 @@ import SwiftUI
 /// (`BookmarkMushaf`, `BookmarkMushafSaved`, `BookmarkSheet`, `BookmarkSheetSaved`); the Quran
 /// text is the Mushaf artwork itself and is never redrawn. They show the light theme in Arabic.
 ///
-/// It loops, with a rest on the bookmarked verse. With Reduce Motion it shows that last frame, still.
+/// It plays once and rests on the bookmarked verse. Change `restartID` to play it again, or give a
+/// `replayLabel` to show a replay button under the picture. With Reduce Motion it shows that last
+/// frame, still, and there is nothing to replay.
 /// The phone frame and the touch point are not DL components (Proposed): they are drawn with
 /// DL colours, radii and opacities.
 struct BookmarkHintView: View {
     var theme: NusukBrandTheme = .gold
-    /// Pauses and resumes the loop where it is.
+    /// Pauses and resumes it where it is.
     var isPlaying: Bool = true
     /// Change this value to start again from the first frame.
     var restartID: Int = 0
+    /// Text of the replay button, already localized. The button appears under the picture once it has
+    /// played; its space is kept from the start, so nothing moves. `nil` leaves it out.
+    var replayLabel: String? = nil
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Time already played before the last pause, and when the current run began.
     @State private var banked: TimeInterval = 0
     @State private var resumedAt: Date?
+    /// True once it has played: the timeline stops asking for frames.
+    @State private var finished = false
 
     var body: some View {
+        if let replayLabel, !reduceMotion {
+            VStack(spacing: NusukSpace.xs) {
+                picture
+                replayButton(replayLabel)
+            }
+        } else {
+            picture
+        }
+    }
+
+    private func replayButton(_ label: String) -> some View {
+        let colors = NusukColors.resolve(theme, dark: colorScheme == .dark)
+        return Button(action: restart) {
+            Text(label)
+                .font(.system(size: NusukType.notes1Regular.size))
+                .foregroundStyle(colors.button.secondaryContent)
+                .padding(.horizontal, NusukButton.paddingMd)
+                .frame(minHeight: NusukButton.heightMd)
+                .background(colors.button.secondarySurface, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .opacity(finished ? 1 : 0)
+        .disabled(!finished)
+        .accessibilityHidden(!finished)
+        // DL `ui` token, ease-out, to arrive; it leaves at once when tapped.
+        .animation(finished ? Animation.timingCurve(0, 0, 0.2, 1, duration: 0.25) : nil, value: finished)
+    }
+
+    private var picture: some View {
         // The exported screens are light, so the overlays use the light palette in both modes.
         let colors = NusukColors.resolve(theme, dark: false)
-        let running = isPlaying && !reduceMotion
+        let running = isPlaying && !reduceMotion && !finished
 
-        Color.clear
+        return Color.clear
             .aspectRatio(Spec.canvas, contentMode: .fit)
             .overlay {
                 GeometryReader { proxy in
@@ -43,7 +80,10 @@ struct BookmarkHintView: View {
             // A picture of the screen: it never mirrors.
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
-            .onAppear { if running { resumedAt = .now } }
+            .onAppear {
+                // Coming back to the screen after it finished plays it again.
+                if finished { restart() } else if running { resumedAt = .now }
+            }
             .onChange(of: running) { _, now in
                 if now {
                     resumedAt = .now
@@ -52,14 +92,37 @@ struct BookmarkHintView: View {
                     resumedAt = nil
                 }
             }
-            .onChange(of: restartID) {
-                banked = 0
-                resumedAt = running ? .now : nil
+            .onChange(of: restartID) { restart() }
+            .task(id: Run(isRunning: running, restartID: restartID)) {
+                if running { await finishWhenDone() }
             }
     }
 
     private func elapsed(at date: Date) -> TimeInterval {
         banked + (resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0)
+    }
+
+    private struct Run: Equatable {
+        var isRunning: Bool
+        var restartID: Int
+    }
+
+    private func restart() {
+        banked = 0
+        resumedAt = isPlaying && !reduceMotion ? .now : nil
+        finished = false
+    }
+
+    /// Waits out what is left to play. Cancelled when it is paused, restarted or leaves the screen.
+    private func finishWhenDone() async {
+        while !Task.isCancelled {
+            let left = Spec.end - elapsed(at: .now)
+            if left <= 0 {
+                finished = true
+                return
+            }
+            try? await Task.sleep(for: .seconds(left))
+        }
     }
 
     /// The phone: its body, the screen inside it, and the fade at the bottom.
@@ -175,13 +238,11 @@ private enum Spec {
     static let chipAt: Double = 3.2
     static let closeAt: Double = 4.8
     static let sheetDown: Double = 0.4      // DL `page` token
-    /// The rest on the bookmarked verse, once the sheet has gone.
-    static let rest: Double = 5
-    static let restUntil: Double = closeAt + tapDown + sheetDown + rest
     /// From a touch appearing to the finger being down.
     static let tapDown: Double = 0.5
-    static let reset: Double = 0.4
-    static let cycle: Double = restUntil + reset + 0.4
+    /// The sheet has gone: it rests on the bookmarked verse. What moves runs from `pressAt` to here,
+    /// 4.9 s: motion that starts by itself stops within 5 s (M10, WCAG 2.2.2).
+    static let end: Double = closeAt + tapDown + sheetDown
 
     struct Touch {
         var point: CGPoint
@@ -205,8 +266,8 @@ private enum Spec {
         static let rest = Frame(saved: 1, sheet: 0, chipSaved: 1, touch: nil)
     }
 
-    static func frame(at elapsed: TimeInterval) -> Frame {
-        let t = elapsed.truncatingRemainder(dividingBy: cycle)
+    static func frame(at t: TimeInterval) -> Frame {
+        if t >= end { return .rest }
         let chipDown = chipAt + tapDown
         let closeDown = closeAt + tapDown
 
@@ -215,14 +276,13 @@ private enum Spec {
         let down = bezier(0.4, 0, 1, 1, at: ramp(t, closeDown, sheetDown))
 
         let chipSaved = ramp(t, chipDown, 0.25)
-        // The verse changes under the sheet, and goes back at the end of the loop.
-        let saved = chipSaved * (1 - ramp(t, restUntil, reset))
 
         let touch = gesture(t, at: pressAt, hold: pressHold, point: verse)
             ?? gesture(t, at: chipAt, hold: 0, point: chip)
             ?? gesture(t, at: closeAt, hold: 0, point: close)
 
-        return Frame(saved: saved, sheet: up * (1 - down), chipSaved: chipSaved, touch: touch)
+        // The verse changes under the sheet, with the chip.
+        return Frame(saved: chipSaved, sheet: up * (1 - down), chipSaved: chipSaved, touch: touch)
     }
 
     /// One touch: the point fades in, presses, holds for `hold`, lifts and fades out.

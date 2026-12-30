@@ -2,17 +2,34 @@ package sa.nusuk.motion
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
@@ -33,14 +50,18 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import sa.nusuk.designlanguage.NusukBorder
 import sa.nusuk.designlanguage.NusukBrandTheme
+import sa.nusuk.designlanguage.NusukButton
+import sa.nusuk.designlanguage.NusukColors
 import sa.nusuk.designlanguage.NusukOpacity
 import sa.nusuk.designlanguage.NusukPalettes
 import sa.nusuk.designlanguage.NusukSpace
+import sa.nusuk.designlanguage.NusukType
 import kotlin.math.roundToInt
 
 /**
@@ -54,12 +75,16 @@ import kotlin.math.roundToInt
  * (res/drawable-nodpi/bookmark_*.png); the Quran text is the Mushaf artwork itself and is never
  * redrawn. They show the light theme in Arabic.
  *
- * It loops, with a rest on the bookmarked verse. When the system has animations turned off it
- * shows that last frame, still. The phone frame and the touch point are not DL components
+ * It plays once and rests on the bookmarked verse. Change [restartKey] to play it again, or give a
+ * [replayLabel] to show a replay button under the picture. When the system has animations turned off
+ * it shows that last frame, still, and there is nothing to replay. The phone frame and the touch point are not DL components
  * (Proposed): they are drawn with DL colours and opacities. This mirrors the iOS `BookmarkHintView`.
  *
- * @param isPlaying pauses and resumes the loop where it is.
+ * @param isPlaying pauses and resumes it where it is.
  * @param restartKey change this value to start again from the first frame.
+ * @param replayLabel text of the replay button, already localized. The button appears under the picture
+ * once it has played; its space is kept from the start, so nothing moves. `null` leaves it out.
+ * @param dark the theme of the replay button. The picture is light in both.
  */
 @Composable
 fun BookmarkHint(
@@ -67,6 +92,8 @@ fun BookmarkHint(
     theme: NusukBrandTheme = NusukBrandTheme.Gold,
     isPlaying: Boolean = true,
     restartKey: Int = 0,
+    replayLabel: String? = null,
+    dark: Boolean = isSystemInDarkTheme(),
 ) {
     // The exported screens are light, so the overlays use the light palette in both modes.
     val colors = NusukPalettes.resolve(theme, false)
@@ -78,18 +105,75 @@ fun BookmarkHint(
     val sheetSaved = ImageBitmap.imageResource(R.drawable.bookmark_sheet_saved)
 
     // Time played so far, in nanoseconds. Pausing keeps it; restarting clears it.
-    var elapsedNanos by remember(restartKey) { mutableLongStateOf(0L) }
-    LaunchedEffect(isPlaying, restartKey, animationsEnabled) {
+    var replays by remember { mutableIntStateOf(0) }
+    var elapsedNanos by remember(restartKey, replays) { mutableLongStateOf(0L) }
+    LaunchedEffect(isPlaying, restartKey, replays, animationsEnabled) {
         if (!isPlaying || !animationsEnabled) return@LaunchedEffect
         var last = withFrameNanos { it }
-        while (true) {
+        // Stops by itself on the bookmarked verse.
+        while (!BookmarkSpec.isDone(elapsedNanos)) {
             val now = withFrameNanos { it }
             elapsedNanos += now - last
             last = now
         }
     }
 
-    // A picture of a phone, drawn in its own coordinates: it never mirrors.
+    val picture: @Composable (Modifier) -> Unit = { pictureModifier ->
+        Picture(pictureModifier, colors, mushaf, mushafSaved, sheet, sheetSaved) {
+            if (animationsEnabled) BookmarkSpec.frame(elapsedNanos) else BookmarkSpec.Frame.Rest
+        }
+    }
+
+    if (replayLabel == null || !animationsEnabled) {
+        picture(modifier)
+    } else {
+        val finished by remember(restartKey, replays) { derivedStateOf { BookmarkSpec.isDone(elapsedNanos) } }
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(NusukSpace.Xs),
+        ) {
+            picture(Modifier)
+            ReplayButton(replayLabel, NusukPalettes.resolve(theme, dark), visible = finished) { replays += 1 }
+        }
+    }
+}
+
+@Composable
+private fun ReplayButton(label: String, colors: NusukColors, visible: Boolean, onClick: () -> Unit) {
+    // DL `ui` token, ease-out, to arrive; it leaves at once when tapped.
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = if (visible) tween(250, easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)) else snap(),
+        label = "replay",
+    )
+    Box(
+        modifier = Modifier
+            .graphicsLayer { this.alpha = alpha }
+            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {})
+            .clip(CircleShape)
+            .background(colors.button.secondarySurface)
+            .clickable(enabled = visible, role = Role.Button, onClick = onClick)
+            // Android's 48 dp touch target.
+            .heightIn(min = NusukButton.HeightLr)
+            .padding(horizontal = NusukButton.PaddingMd),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(label, style = NusukType.Notes1Regular.copy(color = colors.button.secondaryContent))
+    }
+}
+
+/** A picture of a phone, drawn in its own coordinates: it never mirrors. */
+@Composable
+private fun Picture(
+    modifier: Modifier,
+    colors: NusukColors,
+    mushaf: ImageBitmap,
+    mushafSaved: ImageBitmap,
+    sheet: ImageBitmap,
+    sheetSaved: ImageBitmap,
+    currentFrame: () -> BookmarkSpec.Frame,
+) {
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -98,7 +182,7 @@ fun BookmarkHint(
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .clearAndSetSemantics {},
     ) {
-        val frame = if (animationsEnabled) BookmarkSpec.frame(elapsedNanos) else BookmarkSpec.Frame.Rest
+        val frame = currentFrame()
         val scale = size.width / BookmarkSpec.CANVAS_WIDTH
         val bezel = BookmarkSpec.BEZEL * scale
         val screenRadius = BookmarkSpec.SCREEN_RADIUS * scale
@@ -231,13 +315,13 @@ private object BookmarkSpec {
     private const val CHIP_AT = 3.2f
     private const val CLOSE_AT = 4.8f
     private const val SHEET_DOWN = 0.4f     // DL `page` token
-    /** The rest on the bookmarked verse, once the sheet has gone. */
-    private const val REST = 5f
     /** From a touch appearing to the finger being down. */
     private const val TAP_DOWN = 0.5f
-    private const val REST_UNTIL = CLOSE_AT + TAP_DOWN + SHEET_DOWN + REST
-    private const val RESET = 0.4f
-    private const val CYCLE = REST_UNTIL + RESET + 0.4f
+    /**
+     * The sheet has gone: it rests on the bookmarked verse. What moves runs from [PRESS_AT] to here,
+     * 4.9 s: motion that starts by itself stops within 5 s (M10, WCAG 2.2.2).
+     */
+    private const val END = CLOSE_AT + TAP_DOWN + SHEET_DOWN
 
     /** DL ease-in-out. */
     private val sheetRise = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
@@ -253,8 +337,11 @@ private object BookmarkSpec {
         }
     }
 
+    fun isDone(elapsedNanos: Long): Boolean = elapsedNanos / 1e9 >= END
+
     fun frame(elapsedNanos: Long): Frame {
-        val t = ((elapsedNanos / 1e9) % CYCLE).toFloat()
+        if (isDone(elapsedNanos)) return Frame.Rest
+        val t = (elapsedNanos / 1e9).toFloat()
         val chipDown = CHIP_AT + TAP_DOWN
         val closeDown = CLOSE_AT + TAP_DOWN
 
@@ -262,14 +349,13 @@ private object BookmarkSpec {
         val down = easeIn.transform(ramp(t, closeDown, SHEET_DOWN))
 
         val chipSaved = ramp(t, chipDown, 0.25f)
-        // The verse changes under the sheet, and goes back at the end of the loop.
-        val saved = chipSaved * (1f - ramp(t, REST_UNTIL, RESET))
 
         val touch = gesture(t, PRESS_AT, PRESS_HOLD, verse)
             ?: gesture(t, CHIP_AT, 0f, chip)
             ?: gesture(t, CLOSE_AT, 0f, close)
 
-        return Frame(saved, up * (1f - down), chipSaved, touch)
+        // The verse changes under the sheet, with the chip.
+        return Frame(chipSaved, up * (1f - down), chipSaved, touch)
     }
 
     /** One touch: the point fades in, presses, holds for [hold], lifts and fades out. */

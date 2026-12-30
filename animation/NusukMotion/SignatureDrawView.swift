@@ -12,7 +12,7 @@ import SwiftUI
 /// The ink colour is `surface-04-mist` from `NusukTokens.swift`, so it follows dark mode.
 struct SignatureDrawView: View {
     var theme: NusukBrandTheme = .gold
-    /// Pauses and resumes the loop where it is.
+    /// Pauses and resumes it where it is.
     var isPlaying: Bool = true
     /// Change this value to start again from an empty line.
     var restartID: Int = 0
@@ -26,10 +26,12 @@ struct SignatureDrawView: View {
     /// Time already played before the last pause, and when the current run began.
     @State private var banked: TimeInterval = 0
     @State private var resumedAt: Date?
+    /// True once it has played: the timeline stops asking for frames.
+    @State private var finished = false
 
     var body: some View {
         let colors = NusukColors.resolve(theme, dark: colorScheme == .dark)
-        let running = isPlaying && !reduceMotion
+        let running = isPlaying && !reduceMotion && !finished
 
         Color.clear
             .aspectRatio(Spec.size, contentMode: .fit)
@@ -44,7 +46,10 @@ struct SignatureDrawView: View {
             // A signature is a picture: it never mirrors in Arabic.
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
-            .onAppear { if running { resumedAt = .now } }
+            .onAppear {
+                // Coming back to the screen after it finished plays it again.
+                if finished { restart() } else if running { resumedAt = .now }
+            }
             .onChange(of: running) { _, now in
                 if now {
                     resumedAt = .now
@@ -53,14 +58,37 @@ struct SignatureDrawView: View {
                     resumedAt = nil
                 }
             }
-            .onChange(of: restartID) {
-                banked = 0
-                resumedAt = running ? .now : nil
+            .onChange(of: restartID) { restart() }
+            .task(id: Run(isRunning: running, restartID: restartID)) {
+                if running { await finishWhenDone() }
             }
     }
 
     private func elapsed(at date: Date) -> TimeInterval {
         banked + (resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0)
+    }
+
+    private struct Run: Equatable {
+        var isRunning: Bool
+        var restartID: Int
+    }
+
+    private func restart() {
+        banked = 0
+        resumedAt = isPlaying && !reduceMotion ? .now : nil
+        finished = false
+    }
+
+    /// Waits out what is left to play. Cancelled when it is paused, restarted or leaves the screen.
+    private func finishWhenDone() async {
+        while !Task.isCancelled {
+            let left = Spec.end - elapsed(at: .now)
+            if left <= 0 {
+                finished = true
+                return
+            }
+            try? await Task.sleep(for: .seconds(left))
+        }
     }
 
     /// The pen line, up to where the pen has reached.
@@ -142,6 +170,7 @@ private enum Spec {
     static let hold: Double = 1.2
     /// DL `page` token (400 ms) for the exit.
     static let fade: Double = 0.4
+    static let end: Double = draw + hold + fade
 
     struct Frame {
         /// How much of the pen path is drawn, 0…1.
