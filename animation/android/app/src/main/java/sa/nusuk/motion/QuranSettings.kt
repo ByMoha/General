@@ -2,36 +2,20 @@ package sa.nusuk.motion
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -52,22 +36,17 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import sa.nusuk.designlanguage.NusukBorder
 import sa.nusuk.designlanguage.NusukBrandTheme
-import sa.nusuk.designlanguage.NusukButton
 import sa.nusuk.designlanguage.NusukColors
 import sa.nusuk.designlanguage.NusukOpacity
 import sa.nusuk.designlanguage.NusukPalettes
 import sa.nusuk.designlanguage.NusukRadius
-import sa.nusuk.designlanguage.NusukSpace
-import sa.nusuk.designlanguage.NusukType
 
 /**
  * Shows what people can adjust in the Mushaf, on a real Mushaf page: Ad-Duha fills the picture, the
@@ -83,17 +62,14 @@ import sa.nusuk.designlanguage.NusukType
  * image, res/drawable-nodpi/quran_settings_art.png; the page, cards, slider and touches are drawn here.
  * Arabic, light theme.
  *
- * It plays once. Change [restartKey] to play it again, or give a [replayLabel] to show a replay button
- * under the picture. It is longer than 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2).
+ * It loops, with a rest on the whole page. It moves by itself for longer than 5 s, so a tap on the
+ * picture pauses and resumes it (WCAG 2.2.2).
  * When the system has animations turned off it shows the last frame, still. The touch points are not
  * DL components (Proposed): they are drawn with DL colours and opacities. This mirrors the iOS
  * `QuranSettingsView`.
  *
  * @param isPlaying pauses and resumes it where it is.
  * @param restartKey change this value to start again from the first frame.
- * @param replayLabel text of the replay button, already localized. The button appears under the picture
- * once it has played; its space is kept from the start, so nothing moves. `null` leaves it out.
- * @param dark the theme of the replay button. The picture is light in both.
  */
 @Composable
 fun QuranSettings(
@@ -101,8 +77,6 @@ fun QuranSettings(
     theme: NusukBrandTheme = NusukBrandTheme.Gold,
     isPlaying: Boolean = true,
     restartKey: Int = 0,
-    replayLabel: String? = null,
-    dark: Boolean = isSystemInDarkTheme(),
 ) {
     // The artwork is light, so what is drawn around it uses the light palette in both modes.
     val colors = NusukPalettes.resolve(theme, false)
@@ -115,76 +89,34 @@ fun QuranSettings(
     }
 
     // Time played so far, in nanoseconds. Pausing keeps it; restarting clears it.
-    var replays by remember { mutableIntStateOf(0) }
-    var elapsedNanos by remember(restartKey, replays) { mutableLongStateOf(0L) }
+    var elapsedNanos by remember(restartKey) { mutableLongStateOf(0L) }
     // Paused by a tap on the picture.
-    var tapPaused by remember(restartKey, replays) { mutableStateOf(false) }
-    LaunchedEffect(isPlaying, tapPaused, restartKey, replays, animationsEnabled) {
+    var tapPaused by remember(restartKey) { mutableStateOf(false) }
+    LaunchedEffect(isPlaying, tapPaused, restartKey, animationsEnabled) {
         if (!isPlaying || tapPaused || !animationsEnabled) return@LaunchedEffect
         var last = withFrameNanos { it }
-        // Stops by itself on the last frame.
-        while (!SettingsSpec.isDone(elapsedNanos)) {
+        while (true) {
             val now = withFrameNanos { it }
             elapsedNanos += now - last
             last = now
         }
     }
 
-    val picture: @Composable (Modifier) -> Unit = { pictureModifier ->
-        Canvas(
-            modifier = pictureModifier
-                .fillMaxWidth()
-                .aspectRatio(SettingsSpec.WIDTH / SettingsSpec.HEIGHT)
-                .pointerInput(isPlaying, animationsEnabled, restartKey, replays) {
-                    detectTapGestures {
-                        if (isPlaying && animationsEnabled && !SettingsSpec.isDone(elapsedNanos)) tapPaused = !tapPaused
-                    }
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(SettingsSpec.WIDTH / SettingsSpec.HEIGHT)
+            .pointerInput(isPlaying, animationsEnabled, restartKey) {
+                detectTapGestures {
+                    if (isPlaying && animationsEnabled) tapPaused = !tapPaused
                 }
-                .clearAndSetSemantics {},
-        ) {
-            val time = if (animationsEnabled) (elapsedNanos / 1e9).toFloat() else SettingsSpec.end
-            scale(size.width / SettingsSpec.WIDTH, pivot = Offset.Zero) {
-                with(painter) { draw(time, tapPaused) }
             }
-        }
-    }
-
-    if (replayLabel == null || !animationsEnabled) {
-        picture(modifier)
-    } else {
-        val finished by remember(restartKey, replays) { derivedStateOf { SettingsSpec.isDone(elapsedNanos) } }
-        Column(
-            modifier = modifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(NusukSpace.Xs),
-        ) {
-            picture(Modifier)
-            SettingsReplayButton(replayLabel, NusukPalettes.resolve(theme, dark), visible = finished) { replays += 1 }
-        }
-    }
-}
-
-@Composable
-private fun SettingsReplayButton(label: String, colors: NusukColors, visible: Boolean, onClick: () -> Unit) {
-    // DL `ui` token, ease-out, to arrive; it leaves at once when tapped.
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = if (visible) tween(250, easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)) else snap(),
-        label = "replay",
-    )
-    Box(
-        modifier = Modifier
-            .graphicsLayer { this.alpha = alpha }
-            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {})
-            .clip(CircleShape)
-            .background(colors.button.secondarySurface)
-            .clickable(enabled = visible, role = Role.Button, onClick = onClick)
-            // Android's 48 dp touch target.
-            .heightIn(min = NusukButton.HeightLr)
-            .padding(horizontal = NusukButton.PaddingMd),
-        contentAlignment = Alignment.Center,
+            .clearAndSetSemantics {},
     ) {
-        BasicText(label, style = NusukType.Notes1Regular.copy(color = colors.button.secondaryContent))
+        val time = if (animationsEnabled) ((elapsedNanos / 1e9) % SettingsSpec.CYCLE).toFloat() else SettingsSpec.END
+        scale(size.width / SettingsSpec.WIDTH, pivot = Offset.Zero) {
+            with(painter) { draw(time, tapPaused) }
+        }
     }
 }
 
@@ -192,7 +124,7 @@ private fun SettingsReplayButton(label: String, colors: NusukColors, visible: Bo
  * Draws one moment of the animation, in the 354-wide units of the Figma frames. It never mirrors.
  *
  * There is one Mushaf page and it never leaves. It is whole while reading, and keeps one shorter size
- * for as long as the settings are open under it. It keeps every change.
+ * for as long as the settings are open under it. It keeps every change but the word size, which goes back to normal.
  */
 private class SettingsPainter(private val colors: NusukColors, private val art: ImageBitmap) {
     private val layerPaint = Paint()
@@ -212,8 +144,9 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
 
     private fun DrawScope.page(t: Float) {
         val settings = SettingsSpec.settings(t)
-        val blue = SettingsSpec.ramp(t, SettingsSpec.BLUE_TAP + SettingsSpec.TAP_DOWN, 0.3f)
-        val green = SettingsSpec.ramp(t, SettingsSpec.GREEN_TAP + SettingsSpec.TAP_DOWN, 0.3f)
+        // Green has covered blue by the end, so the loop goes straight from green back to gold.
+        val blue = if (t < SettingsSpec.REST_UNTIL) SettingsSpec.ramp(t, SettingsSpec.BLUE_TAP + SettingsSpec.TAP_DOWN, 0.3f) else 0f
+        val green = SettingsSpec.ramp(t, SettingsSpec.GREEN_TAP + SettingsSpec.TAP_DOWN, 0.3f) - SettingsSpec.reset(t)
         val height = SettingsSpec.READING_HEIGHT +
             (SettingsSpec.SETTINGS_HEIGHT - SettingsSpec.READING_HEIGHT) * settings
         val at = Offset(12f, 1f)
@@ -261,11 +194,11 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         val rectangle = SettingsSpec.easeOut(SettingsSpec.ramp(t, SettingsSpec.RECTANGLE_TAP + SettingsSpec.TAP_DOWN, 0.3f))
         val dx = -1.35f
         val dy = 35f - 170.8f
-        sprite(SettingsArt.curvedGold, dx, dy, 1f - blue)
+        sprite(SettingsArt.curvedGold, dx, dy, 1f - maxOf(blue, green))
         sprite(SettingsArt.curvedBlue, dx, dy, blue * (1f - green))
         sprite(SettingsArt.curvedGreen, dx, dy, green * (1f - toothed))
         sprite(SettingsArt.toothedGreen, dx, dy, toothed * (1f - rectangle))
-        sprite(SettingsArt.rectangleGreen, dx, dy, rectangle)
+        sprite(SettingsArt.rectangleGreen, dx, dy, green * rectangle)
     }
 
     private fun DrawScope.verses(t: Float, limit: Float, blue: Float, green: Float) {
@@ -275,14 +208,17 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         val progress = if (step < 0) 1f else SettingsSpec.easeOut(SettingsSpec.ramp(t, SettingsSpec.sizeSteps[step], 0.3f))
         val before = SettingsSpec.sizes[maxOf(step, 0)]
         val size = before + (SettingsSpec.sizes[step + 1] - before) * progress
+        // Smaller again, the words shrink first and rewrap once they fit.
+        val layout = if (size < before && progress < 1f) step else step + 1
         var gap = 0f
         for (at in SettingsSpec.lineSteps) gap += 3.5f * SettingsSpec.move(t, at, 0.3f)
+        gap *= 1f - SettingsSpec.reset(t)
 
         // The first line keeps its place: larger spacing moves only the lines under it.
         val pitch = 47f * size + gap
         val first = SettingsSpec.FIRST_LINE + 26f * (size - SettingsSpec.sizes[0])
 
-        val page = SettingsSpec.pages[step + 1]
+        val page = SettingsSpec.pages[layout]
         SettingsArt.words.forEachIndexed { index, word ->
             val left = 177f + page[index].left * size
             val centre = first + page[index].row * pitch
@@ -291,7 +227,7 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
             if (word.mark == 0) {
                 word(word.sprite, word, left, centre, size, fits)
             } else {
-                word(word.sprite, word, left, centre, size, fits * (1f - blue))
+                word(word.sprite, word, left, centre, size, fits * (1f - maxOf(blue, green)))
                 word(SettingsArt.marksBlue[word.mark - 1], word, left, centre, size, fits * blue * (1f - green))
                 word(SettingsArt.marksGreen[word.mark - 1], word, left, centre, size, fits * green)
             }
@@ -433,10 +369,10 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         touch(SettingsSpec.tap(t, SettingsSpec.GREEN_TAP, Offset(220.5f, 353f)))
         val slider = Offset(SettingsSpec.thumb(t), SettingsSpec.SLIDER_Y)
         touch(SettingsSpec.press(t, SettingsSpec.LINE_TOUCH, SettingsSpec.lineSteps.last() + 0.4f, slider))
-        // Two fingers moving apart on the page itself.
-        val first = SettingsSpec.sizeSteps.first()
+        // Two fingers on the page itself, moving apart and back together.
         val last = SettingsSpec.sizeSteps.last()
-        val spread = SettingsSpec.move(t, first - 0.15f, last - first + 0.45f)
+        val spread = SettingsSpec.move(t, SettingsSpec.sizeSteps[0] - 0.15f, 0.9f) -
+            SettingsSpec.move(t, SettingsSpec.sizeSteps[2] - 0.15f, 0.85f)
         for (side in floatArrayOf(-1f, 1f)) {
             val point = Offset(177f + side * (26f + 66f * spread), 183f - side * (18f + 38f * spread))
             touch(SettingsSpec.press(t, SettingsSpec.SIZE_TOUCH, last + 0.4f, point))
@@ -568,7 +504,7 @@ private object SettingsSpec {
     const val TAB_TAP = 0.6f
     /** The page gets shorter for the settings, and is whole again when they close. */
     const val OPEN = 1.4f
-    const val CLOSE = 17.7f
+    const val CLOSE = 18.3f
     fun settings(t: Float): Float = move(t, OPEN, 0.45f) - move(t, CLOSE, 0.45f)
     val modePanel = Panel(1.75f, 4.8f)
     const val TRANSLATION_TAP = 2.2f
@@ -578,16 +514,18 @@ private object SettingsSpec {
     val linePanel = Panel(8.45f, 11.1f)
     const val LINE_TOUCH = 8.8f
     val lineSteps = floatArrayOf(9.25f, 9.7f, 10.15f)
-    val sizePanel = Panel(11.35f, 13.9f)
+    val sizePanel = Panel(11.35f, 14.5f)
     const val SIZE_TOUCH = 11.65f
-    val sizeSteps = floatArrayOf(12.15f, 12.7f)
-    val ornamentPanel = Panel(14.15f, 17.6f)
-    const val TOOTHED_TAP = 14.55f
-    const val RECTANGLE_TAP = 15.85f
+    val sizeSteps = floatArrayOf(12.1f, 12.55f, 13.3f, 13.7f)
+    val ornamentPanel = Panel(14.75f, 18.2f)
+    const val TOOTHED_TAP = 15.15f
+    const val RECTANGLE_TAP = 16.45f
     /** It rests on the whole page with every change made. */
-    const val end = 18.3f
-
-    fun isDone(elapsedNanos: Long): Boolean = elapsedNanos / 1e9 >= end
+    const val END = 18.9f
+    /** The rest on that page. Then its colour, ornament and lines go back, and it starts again. */
+    const val REST_UNTIL = END + 5f
+    const val CYCLE = REST_UNTIL + 0.4f + 0.4f
+    fun reset(t: Float): Float = move(t, REST_UNTIL, 0.4f)
 
     // Slider
 
@@ -632,8 +570,8 @@ private object SettingsSpec {
     /** A word's line, and its left edge from the middle of the page, in units of the artwork. */
     class Place(val row: Int, val left: Float)
 
-    /** The sizes, and where every word is at each. The first is the Mushaf page as it is. */
-    val sizes: List<Float> = listOf(0.775f, 0.94f, 1.12f)
+    /** The sizes, and where every word is at each. It starts and ends as the Mushaf page is. */
+    val sizes: List<Float> = listOf(0.775f, 0.94f, 1.12f, 0.94f, 0.775f)
     val pages: List<List<Place>> = sizes.map(::layout)
 
     /** Fills lines from the right in reading order. A verse mark never starts a line. */

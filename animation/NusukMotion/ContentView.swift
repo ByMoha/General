@@ -86,7 +86,7 @@ struct AnimationReviewScreen: View {
                     .frame(width: 235)
             case .quranSettings:
                 // The size of the picture in the "Check out new features" sheet.
-                QuranSettingsView(isPlaying: isPlaying, restartID: restartID, replayLabel: "Replay")
+                QuranSettingsView(isPlaying: isPlaying, restartID: restartID)
                     .frame(width: 354)
             }
         }

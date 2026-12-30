@@ -181,8 +181,6 @@ fun ReviewScreen(item: CatalogItem, onBack: () -> Unit) {
                         modifier = Modifier.width(354.dp),
                         isPlaying = isPlaying,
                         restartKey = restartKey,
-                        replayLabel = stringResource(R.string.replay),
-                        dark = dark,
                     )
             }
         }

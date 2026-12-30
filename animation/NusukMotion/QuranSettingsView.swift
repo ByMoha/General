@@ -12,8 +12,8 @@ import SwiftUI
 /// (Ad-Duha, 1629:85668 and 1797:29052) and only moved and scaled. Words, labels and headers are in one
 /// image, `QuranSettingsArt`; the page, cards, slider and touches are drawn here. Arabic, light theme.
 ///
-/// It plays once. Change `restartID` to play it again, or give a `replayLabel` to show a replay button
-/// under the picture. It is longer than 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2).
+/// It loops, with a rest on the whole page. It moves by itself for longer than 5 s, so a tap on the
+/// picture pauses and resumes it (WCAG 2.2.2). Change `restartID` to start again from the first frame.
 /// With Reduce Motion it shows the last frame, still.
 /// The touch points are not DL components (Proposed): they are drawn with DL colours and opacities.
 struct QuranSettingsView: View {
@@ -22,60 +22,25 @@ struct QuranSettingsView: View {
     var isPlaying: Bool = true
     /// Change this value to start again from the first frame.
     var restartID: Int = 0
-    /// Text of the replay button, already localized. The button appears under the picture once it has
-    /// played; its space is kept from the start, so nothing moves. `nil` leaves it out.
-    var replayLabel: String? = nil
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Time already played before the last pause, and when the current run began.
     @State private var banked: TimeInterval = 0
     @State private var resumedAt: Date?
-    /// True once it has played: the timeline stops asking for frames.
-    @State private var finished = false
     /// Paused by a tap on the picture.
     @State private var tapPaused = false
 
     var body: some View {
-        if let replayLabel, !reduceMotion {
-            VStack(spacing: NusukSpace.xs) {
-                picture
-                replayButton(replayLabel)
-            }
-        } else {
-            picture
-        }
-    }
-
-    private func replayButton(_ label: String) -> some View {
-        let colors = NusukColors.resolve(theme, dark: colorScheme == .dark)
-        return Button(action: restart) {
-            Text(label)
-                .font(.system(size: NusukType.notes1Regular.size))
-                .foregroundStyle(colors.button.secondaryContent)
-                .padding(.horizontal, NusukButton.paddingMd)
-                .frame(minHeight: NusukButton.heightMd)
-                .background(colors.button.secondarySurface, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .opacity(finished ? 1 : 0)
-        .disabled(!finished)
-        .accessibilityHidden(!finished)
-        // DL `ui` token, ease-out, to arrive; it leaves at once when tapped.
-        .animation(finished ? Animation.timingCurve(0, 0, 0.2, 1, duration: 0.25) : nil, value: finished)
-    }
-
-    private var picture: some View {
         // The artwork is light, so what is drawn around it uses the light palette in both modes.
         let colors = NusukColors.resolve(theme, dark: false)
-        let running = isPlaying && !tapPaused && !reduceMotion && !finished
+        let running = isPlaying && !tapPaused && !reduceMotion
         let still = reduceMotion
 
         return Color.clear
             .aspectRatio(Spec.canvas, contentMode: .fit)
             .overlay {
                 TimelineView(.animation(paused: !running)) { context in
-                    let time = still ? Spec.end : elapsed(at: context.date)
+                    let time = still ? Spec.end : elapsed(at: context.date).truncatingRemainder(dividingBy: Spec.cycle)
                     Canvas { canvas, size in
                         canvas.scaleBy(x: size.width / Spec.canvas.width, y: size.width / Spec.canvas.width)
                         Painter(colors: colors).draw(at: time, paused: tapPaused, in: canvas)
@@ -86,13 +51,10 @@ struct QuranSettingsView: View {
             .environment(\.layoutDirection, .leftToRight)
             .contentShape(Rectangle())
             .onTapGesture {
-                if !finished && !reduceMotion && isPlaying { tapPaused.toggle() }
+                if !reduceMotion && isPlaying { tapPaused.toggle() }
             }
             .accessibilityHidden(true)
-            .onAppear {
-                // Coming back to the screen after it finished plays it again.
-                if finished { restart() } else if running { resumedAt = .now }
-            }
+            .onAppear { if running { resumedAt = .now } }
             .onChange(of: running) { _, now in
                 if now {
                     resumedAt = .now
@@ -101,38 +63,15 @@ struct QuranSettingsView: View {
                     resumedAt = nil
                 }
             }
-            .onChange(of: restartID) { restart() }
-            .task(id: Run(isRunning: running, restartID: restartID)) {
-                if running { await finishWhenDone() }
+            .onChange(of: restartID) {
+                banked = 0
+                tapPaused = false
+                resumedAt = isPlaying && !reduceMotion ? .now : nil
             }
     }
 
     private func elapsed(at date: Date) -> TimeInterval {
         banked + (resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0)
-    }
-
-    private struct Run: Equatable {
-        var isRunning: Bool
-        var restartID: Int
-    }
-
-    private func restart() {
-        banked = 0
-        tapPaused = false
-        resumedAt = isPlaying && !reduceMotion ? .now : nil
-        finished = false
-    }
-
-    /// Waits out what is left to play. Cancelled when it is paused, restarted or leaves the screen.
-    private func finishWhenDone() async {
-        while !Task.isCancelled {
-            let left = Spec.end - elapsed(at: .now)
-            if left <= 0 {
-                finished = true
-                return
-            }
-            try? await Task.sleep(for: .seconds(left))
-        }
     }
 }
 
@@ -141,7 +80,7 @@ struct QuranSettingsView: View {
 /// Draws one moment of the animation, in the 354-wide units of the Figma frames.
 ///
 /// There is one Mushaf page and it never leaves. It is whole while reading, and keeps one shorter size
-/// for as long as the settings are open under it. It keeps every change.
+/// for as long as the settings are open under it. It keeps every change but the word size, which goes back to normal.
 private struct Painter {
     let colors: NusukColors
 
@@ -160,8 +99,9 @@ private struct Painter {
 
     private func page(_ t: Double, _ c: GraphicsContext) {
         let settings = Spec.settings(t)
-        let blue = Spec.ramp(t, Spec.blueTap + Spec.tapDown, 0.3)
-        let green = Spec.ramp(t, Spec.greenTap + Spec.tapDown, 0.3)
+        // Green has covered blue by the end, so the loop goes straight from green back to gold.
+        let blue = t < Spec.restUntil ? Spec.ramp(t, Spec.blueTap + Spec.tapDown, 0.3) : 0
+        let green = Spec.ramp(t, Spec.greenTap + Spec.tapDown, 0.3) - Spec.reset(t)
         let height = Spec.readingHeight + (Spec.settingsHeight - Spec.readingHeight) * settings
         let shape = Path(roundedRect: CGRect(x: 12, y: 1, width: 330, height: height),
                          cornerRadius: NusukRadius.md, style: .continuous)
@@ -218,11 +158,11 @@ private struct Painter {
         let rectangle = Spec.easeOut(Spec.ramp(t, Spec.rectangleTap + Spec.tapDown, 0.3))
         var c = c
         c.translateBy(x: -1.35, y: 35 - 170.8)
-        draw(Art.curvedGold, opacity: 1 - blue, c)
+        draw(Art.curvedGold, opacity: 1 - max(blue, green), c)
         draw(Art.curvedBlue, opacity: blue * (1 - green), c)
         draw(Art.curvedGreen, opacity: green * (1 - toothed), c)
         draw(Art.toothedGreen, opacity: toothed * (1 - rectangle), c)
-        draw(Art.rectangleGreen, opacity: rectangle, c)
+        draw(Art.rectangleGreen, opacity: green * rectangle, c)
     }
 
     private func verses(_ t: Double, limit: CGFloat, blue: Double, green: Double, _ c: GraphicsContext) {
@@ -232,13 +172,15 @@ private struct Painter {
         let progress = step < 0 ? 1 : Spec.easeOut(Spec.ramp(t, Spec.sizeSteps[step], 0.3))
         let before = Spec.sizes[max(step, 0)]
         let size = before + (Spec.sizes[step + 1] - before) * progress
-        let gap = 3.5 * Spec.lineSteps.reduce(0) { $0 + Spec.move(t, $1, 0.3) }
+        // Smaller again, the words shrink first and rewrap once they fit.
+        let page = size < before && progress < 1 ? step : step + 1
+        let gap = 3.5 * Spec.lineSteps.reduce(0) { $0 + Spec.move(t, $1, 0.3) } * (1 - Spec.reset(t))
 
         // The first line keeps its place: larger spacing moves only the lines under it.
         let pitch = 47 * size + gap
         let first = Spec.firstLine + 26 * (size - Spec.sizes[0])
 
-        for (word, place) in zip(Art.words, Spec.pages[step + 1]) {
+        for (word, place) in zip(Art.words, Spec.pages[page]) {
             let left = 177 + place.left * size
             let centre = first + CGFloat(place.row) * pitch
             // A line shows whole or not at all: no word is ever cut at the edge of the page.
@@ -250,7 +192,7 @@ private struct Painter {
                 draw(word.sprite, of: word, left: left, centre: centre, scale: size, c)
                 continue
             }
-            for (sprite, opacity) in [(word.sprite, 1 - blue), (Art.marksBlue[word.mark - 1], blue * (1 - green)),
+            for (sprite, opacity) in [(word.sprite, 1 - max(blue, green)), (Art.marksBlue[word.mark - 1], blue * (1 - green)),
                                       (Art.marksGreen[word.mark - 1], green)] where opacity > 0 {
                 var mark = c
                 mark.opacity *= opacity
@@ -388,9 +330,9 @@ private struct Painter {
         touch(Spec.tap(t, at: Spec.greenTap, point: CGPoint(x: 220.5, y: 353)), c)
         touch(Spec.press(t, from: Spec.lineTouch, to: Spec.lineSteps.last! + 0.4,
                          point: CGPoint(x: Spec.thumb(t), y: Spec.sliderY)), c)
-        // Two fingers moving apart on the page itself.
-        let first = Spec.sizeSteps.first!, last = Spec.sizeSteps.last!
-        let spread = Spec.move(t, first - 0.15, last - first + 0.45)
+        // Two fingers on the page itself, moving apart and back together.
+        let last = Spec.sizeSteps.last!
+        let spread = Spec.move(t, Spec.sizeSteps[0] - 0.15, 0.9) - Spec.move(t, Spec.sizeSteps[2] - 0.15, 0.85)
         for side in [-1.0, 1.0] {
             let point = CGPoint(x: 177 + side * (26 + 66 * spread), y: 183 - side * (18 + 38 * spread))
             touch(Spec.press(t, from: Spec.sizeTouch, to: last + 0.4, point: point), c)
@@ -498,7 +440,7 @@ private enum Spec {
     static let tabTap = 0.6
     /// The page gets shorter for the settings, and is whole again when they close.
     static let open = 1.4
-    static let close = 17.7
+    static let close = 18.3
     static func settings(_ t: Double) -> Double { move(t, open, 0.45) - move(t, close, 0.45) }
     static let modePanel = (in: 1.75, out: 4.8)
     static let translationTap = 2.2
@@ -508,14 +450,18 @@ private enum Spec {
     static let linePanel = (in: 8.45, out: 11.1)
     static let lineTouch = 8.8
     static let lineSteps = [9.25, 9.7, 10.15]
-    static let sizePanel = (in: 11.35, out: 13.9)
+    static let sizePanel = (in: 11.35, out: 14.5)
     static let sizeTouch = 11.65
-    static let sizeSteps = [12.15, 12.7]
-    static let ornamentPanel = (in: 14.15, out: 17.6)
-    static let toothedTap = 14.55
-    static let rectangleTap = 15.85
+    static let sizeSteps = [12.1, 12.55, 13.3, 13.7]
+    static let ornamentPanel = (in: 14.75, out: 18.2)
+    static let toothedTap = 15.15
+    static let rectangleTap = 16.45
     /// It rests on the whole page with every change made.
-    static let end = 18.3
+    static let end = 18.9
+    /// The rest on that page. Then its colour, ornament and lines go back, and it starts again.
+    static let restUntil = end + 5
+    static let cycle = restUntil + 0.4 + 0.4
+    static func reset(_ t: Double) -> Double { move(t, restUntil, 0.4) }
 
     // MARK: Slider
 
@@ -558,8 +504,8 @@ private enum Spec {
         var left: CGFloat
     }
 
-    /// The sizes, and where every word is at each. The first is the Mushaf page as it is.
-    static let sizes: [CGFloat] = [0.775, 0.94, 1.12]
+    /// The sizes, and where every word is at each. It starts and ends as the Mushaf page is.
+    static let sizes: [CGFloat] = [0.775, 0.94, 1.12, 0.94, 0.775]
     static let pages: [[Place]] = sizes.map(layout)
 
     /// Fills lines from the right in reading order. A verse mark never starts a line.
@@ -809,5 +755,5 @@ private enum Art {
 }
 
 #Preview {
-    QuranSettingsView(replayLabel: "Replay")
+    QuranSettingsView()
 }
