@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Nusuk Motion</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="restart">Restart</string>
+    <string name="back">Back</string>
+    <string name="catalog_title">Animations</string>
+    <string name="kaaba_title">Kaaba</string>
+    <string name="kaaba_summary">Rings of names turning around the Kaaba</string>
+    <string name="signature_title">Signature</string>
+    <string name="signature_summary">A signature that writes itself, to show where to sign</string>
+    <string name="bookmark_title">Bookmark</string>
+    <string name="bookmark_summary">How to bookmark a verse: long press, then pick a type</string>
+</resources>
