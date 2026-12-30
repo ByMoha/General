@@ -8,29 +8,35 @@ Replaces the gray 354 × 320 rectangle in the "Check out new features" sheet
 they open إعدادات المصحف. (Purpose is our reading; not stated by the requester.)
 
 ## What it shows
-Storyboard: Figma section "Animation 02" (1772:26183). One setting at a time, centred,
-on a transparent background, no phone frame.
+Storyboard: Figma section "Animation 02" (1772:26183), second row. The first version showed each
+setting on its own card; the requester asked for the settings to be applied on a real view.
 
-| # | Scene | About | Motion |
+One Mushaf page (Ad-Duha) stays on screen. Settings open under it, each choice changes the page, and
+the page keeps every change. 17.6 s, transparent background, no phone frame.
+
+| # | Moment | Seconds | What changes on the page |
 |---|---|---|---|
-| 1 | Tab bar | 1.6 s | A touch point taps الإعدادات |
-| 2 | Reading mode | 2.6 s | Selection moves المصحف → الترجمة, then the language field appears |
-| 3 | Mushaf colour | 2.7 s | Selection steps ذهبي → أخضر → أزرق |
-| 4 | Line height | 2.8 s | The slider moves up a step at a time; the two verse lines spread |
-| 5 | Word size | 3.3 s | Two fingers pinch out: words grow and rewrap onto new lines |
-| 6 | Ornament | 1.9 s | مقوّس → مسنن, and the surah header changes with it |
+| 1 | Reading, tab bar | 0–1.3 | A touch point taps الإعدادات; the page moves up to make room |
+| 2 | Reading mode | 1.6–4.9 | Mushaf → translation view → back |
+| 3 | Mushaf colour | 5.1–8.3 | Paper, surah header and verse marks: gold → blue → green |
+| 4 | Line height | 8.6–11.4 | The slider moves up a step at a time; the lines spread |
+| 5 | Word size | 11.7–14.3 | Two fingers move apart on the page; words grow and rewrap |
+| 6 | Ornament | 14.6–16.9 | مقوّس → مسنن on the page's own surah header |
+| 7 | Reading again | 17–17.6 | The settings close; the page rests as it was set |
 
-Scene 5 has no Figma frame. It follows the requester's screen recording of the Quran view:
-at each step the lines rewrap at once and the page grows into the new size, reading order kept.
+Word size has no Figma frame. It follows the requester's screen recording of the Quran view.
+Figma's translation sample is another surah's verse; here it shows Ad-Duha, verse 1, so the page
+stays the same surah. Its English line is typed and needs a check against the app's own translation.
 
 ## Rules
-- **Quran text is never typed or redrawn.** Lines and words are cut from the Figma Mushaf
-  artwork (Ad-Duha, 1629:85668). A word stays whole; verse marks stay after their verse.
-- Plays once, rests on the last scene. Optional replay button, as in Bookmark.
+- **Quran text is never typed or redrawn.** Words are cut from the Figma Mushaf
+  artwork (Ad-Duha, 1629:85668 and 1797:29052). A word stays whole; verse marks stay after their verse.
+- A line shows whole or not at all: no word is cut at the edge of the page.
+- Plays once, rests on the whole page. Optional replay button, as in Bookmark.
 - It runs past 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2).
 - Reduce Motion: one still frame, no replay.
 - DL motion tokens: 100 ms select, 250 ms component change, 400 ms scene change.
-- One scene is gone before the next arrives, so nothing shows through the Quran text.
+- The Mushaf is gone before its translation shows, so nothing shows through the Quran text.
 - Arabic, light theme only. Hidden from screen readers: the sheet's headline carries the meaning.
 
 ## Approaches
