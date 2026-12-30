@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Shows what people can adjust in the Mushaf, on a real Mushaf page: Ad-Duha fills the screen, the
-/// settings open under it, and each choice changes the page and stays: reading mode, colour, line
-/// height, word size, ornament. It ends on the whole page, as it was set.
+/// Shows what people can adjust in the Mushaf, on a real Mushaf page: Ad-Duha stays on screen at one
+/// size, the settings open under it, and each choice changes the page: reading mode, colour, line
+/// height, word size, ornament. It ends on the page as it was set.
 ///
 /// Storyboard: Figma 📜 Quran › section "Animation 02" (1772:26183), second row. It takes the place of
-/// the gray rectangle in the "Check out new features" sheet (1757:54259). Its shape is 354 × 320, it
-/// scales with its width, and its background is clear.
+/// the gray rectangle in the "Check out new features" sheet (1757:54259). Its shape is 354 × 392, 72
+/// taller than the rectangle. It scales with its width, and its background is clear.
 ///
 /// The Quran text is never typed or redrawn: whole words are cut from the Figma Mushaf artwork
 /// (Ad-Duha, 1629:85668 and 1797:29052) and only moved and scaled. Words, labels and headers are in one
@@ -138,20 +138,22 @@ struct QuranSettingsView: View {
 
 // MARK: - Drawing
 
-/// Draws one moment of the animation, in the 354 × 320 units of the Figma frames.
+/// Draws one moment of the animation, in the 354-wide units of the Figma frames.
 ///
-/// There is one Mushaf page and it never leaves. Settings come up under it and change it, and it
+/// There is one Mushaf page: it never leaves, moves or changes size. Settings come up under it and change it, and it
 /// keeps every change.
 private struct Painter {
     let colors: NusukColors
 
     func draw(at t: TimeInterval, paused: Bool, in c: GraphicsContext) {
         page(t, c)
+        panel(t, Spec.firstTabs, c, tabBar)
         panel(t, Spec.modePanel, c, modeControls)
         panel(t, Spec.colourPanel, c, colourControls)
         panel(t, Spec.linePanel, c, lineControls)
-        panel(t, Spec.sizePanel, c) { _, p in draw(Art.titleSize, dy: 245, p) }
+        panel(t, Spec.sizePanel, c) { _, p in draw(Art.titleSize, dy: 215.75, p) }
         panel(t, Spec.ornamentPanel, c, ornamentControls)
+        panel(t, Spec.lastTabs, c, tabBar)
         touches(t, c)
         if paused { pausedBadge(c) }
     }
@@ -159,53 +161,28 @@ private struct Painter {
     // MARK: The Mushaf page
 
     private func page(_ t: Double, _ c: GraphicsContext) {
-        // Full height while reading, shorter while a setting is open under it.
-        let height = Spec.height(t)
-        let settings = Spec.move(t, Spec.open, 0.45) - Spec.move(t, Spec.close, 0.45)
         let blue = Spec.ramp(t, Spec.blueTap + Spec.tapDown, 0.3)
         let green = Spec.ramp(t, Spec.greenTap + Spec.tapDown, 0.3)
-
-        let box = CGRect(x: 12, y: 1, width: 330, height: height - 2)
-        let shape = Path(roundedRect: box, cornerRadius: NusukRadius.md, style: .continuous)
+        let shape = Path(roundedRect: Spec.page, cornerRadius: NusukRadius.md, style: .continuous)
         c.fill(shape, with: .color(colors.surface.white01))
         for (paper, opacity) in papers(blue: blue, green: green) {
             c.fill(shape, with: .color(paper.opacity(opacity)))
         }
-
-        var inside = c
-        inside.clip(to: shape)
-        inside.drawLayer { layer in
-            var text = layer
-            // The page's own top line scrolls away to leave room for the verses.
-            text.translateBy(x: 0, y: -26 * settings)
-            draw(Art.juz, dy: -39, opacity: 1 - settings, text)
-            draw(Art.surah, dx: -42, dy: -39, opacity: 1 - settings, text)
-            header(t, blue: blue, green: green, text)
-
-            // The Mushaf, or its translation. One is gone before the other shows.
-            let translation = Spec.ramp(t, Spec.translationTap + Spec.tapDown, 0.4)
-                - Spec.ramp(t, Spec.mushafTap + Spec.tapDown, 0.4)
-            if translation < 0.5 {
-                var mushaf = text
-                mushaf.opacity = 1 - translation * 2
-                draw(Art.basmala, dy: -131.5, mushaf)
-                // The lowest a line may reach: the edge of the page, or the tab bar.
-                let limit = height - 2 + 26 * settings - 72 * (1 - settings)
-                verses(t, limit: limit, blue: blue, green: green, mushaf)
-            } else {
-                var verses = text
-                verses.opacity = translation * 2 - 1
-                translated(verses)
-            }
-        }
         c.stroke(shape, with: .color(colors.surface.ivory02), lineWidth: Spec.hairline)
+        header(t, blue: blue, green: green, c)
+        draw(Art.basmala, dy: -136.5, c)
 
-        if settings < 1 {
-            var bar = c
-            bar.clip(to: shape)
-            bar.opacity = 1 - settings
-            bar.translateBy(x: 0, y: 24 * settings)
-            bar.drawLayer { tabBar(t, $0) }
+        // The Mushaf, or its translation. One is gone before the other shows. The Mushaf comes back
+        // by itself for the settings that follow.
+        let translation = Spec.ramp(t, Spec.translationTap + Spec.tapDown, 0.4) - Spec.ramp(t, Spec.modePanel.out, 0.4)
+        c.drawLayer { layer in
+            if translation < 0.5 {
+                layer.opacity = 1 - translation * 2
+                verses(t, blue: blue, green: green, layer)
+            } else {
+                layer.opacity = translation * 2 - 1
+                translated(layer)
+            }
         }
     }
 
@@ -217,32 +194,34 @@ private struct Painter {
     }
 
     private func header(_ t: Double, blue: Double, green: Double, _ c: GraphicsContext) {
-        let toothed = Spec.easeOut(Spec.ramp(t, Spec.ornamentTap + Spec.tapDown, 0.3))
+        let toothed = Spec.easeOut(Spec.ramp(t, Spec.toothedTap + Spec.tapDown, 0.3))
+        let rectangle = Spec.easeOut(Spec.ramp(t, Spec.rectangleTap + Spec.tapDown, 0.3))
         var c = c
-        c.translateBy(x: -1.35, y: 52 - 170.8)
+        c.translateBy(x: -1.35, y: 35 - 170.8)
         draw(Art.curvedGold, opacity: 1 - blue, c)
         draw(Art.curvedBlue, opacity: blue * (1 - green), c)
         draw(Art.curvedGreen, opacity: green * (1 - toothed), c)
-        draw(Art.toothedGreen, opacity: toothed, c)
+        draw(Art.toothedGreen, opacity: toothed * (1 - rectangle), c)
+        draw(Art.rectangleGreen, opacity: rectangle, c)
     }
 
-    private func verses(_ t: Double, limit: CGFloat, blue: Double, green: Double, _ c: GraphicsContext) {
+    private func verses(_ t: Double, blue: Double, green: Double, _ c: GraphicsContext) {
         // The lines rewrap at once, then the words grow into the new size, as in the Quran view.
         // Every word keeps its place on its line, so none ever crosses another.
         let step = Spec.sizeSteps.lastIndex { t >= $0 } ?? -1
         let progress = step < 0 ? 1 : Spec.easeOut(Spec.ramp(t, Spec.sizeSteps[step], 0.3))
         let before = Spec.sizes[max(step, 0)]
         let size = before + (Spec.sizes[step + 1] - before) * progress
-        let gap = 5.5 * Spec.lineSteps.reduce(0) { $0 + Spec.move(t, $1, 0.3) }
+        let gap = 3.5 * Spec.lineSteps.reduce(0) { $0 + Spec.move(t, $1, 0.3) }
 
-        for (word, place) in zip(Art.words, Spec.pages[step + 1]) {
+        // As many whole lines as the page has room for, in the middle of the space under the basmala.
+        let rows = Spec.rows[step + 1]
+        let pitch = 47 * size + gap
+        let first = Spec.textCentre - pitch * CGFloat(rows - 1) / 2
+
+        for (word, place) in zip(Art.words, Spec.pages[step + 1]) where place.row < rows {
             let left = 177 + place.left * size
-            let centre = 98 + 26 * size + CGFloat(place.row) * (47 * size + gap)
-            // A line shows whole or not at all: no word is ever cut at the edge of the page.
-            let fits = min(1, max(0, 1 - (centre + 23 * size - limit) / 6))
-            guard fits > 0 else { continue }
-            var c = c
-            c.opacity *= fits
+            let centre = first + CGFloat(place.row) * pitch
             guard word.mark > 0 else {
                 draw(word.sprite, of: word, left: left, centre: centre, scale: size, c)
                 continue
@@ -256,32 +235,22 @@ private struct Painter {
         }
     }
 
-    /// The first verses as the translation view shows them.
+    /// The first verse as the translation view shows it: Arabic, Franco, then English.
     private func translated(_ c: GraphicsContext) {
-        let scale = Spec.sizes[0]
-        // The indices of a verse's words and of its mark. The second translation is below the page.
-        for (row, verse) in [(0..<1, 1), (2..<5, 5)].enumerated() {
-            let top = 76 + CGFloat(row) * 73
-            c.fill(Path(ellipseIn: CGRect(x: 27.4, y: top, width: 24, height: 24)),
-                   with: .color(colors.surface.pearl03.opacity(0.5)))
-            draw(Art.play, dx: -3.5, dy: top + 12 - 71.7, c)
-            draw(Art.more, dx: -44, dy: top + 12 - 71.7, c)
-
-            let mark = Art.words[verse.1]
-            draw(mark.sprite, of: mark, left: 326.6 - mark.width * scale, centre: top + 12, scale: scale, c)
-            let right = Art.words[verse.0.lowerBound].right
-            for index in verse.0 {
-                let word = Art.words[index]
-                draw(word.sprite, of: word, left: 326.6 - (right - word.left) * scale, centre: top + 36, scale: scale, c)
-            }
-            guard row == 0 else { continue }
-            draw(Art.english, dx: 27.4, dy: top + 59, c)
-            c.fill(Path(CGRect(x: 27.4, y: top + 67, width: 299.2, height: 0.8)), with: .color(colors.surface.pearl03))
-        }
+        c.fill(Path(ellipseIn: CGRect(x: 27.4, y: 111, width: 24, height: 24)),
+               with: .color(colors.surface.pearl03.opacity(0.5)))
+        draw(Art.play, dx: -3.5, dy: 123 - 71.7, c)
+        draw(Art.more, dx: -44, dy: 123 - 71.7, c)
+        let word = Art.words[0], mark = Art.words[1]
+        let scale: CGFloat = 0.94
+        draw(mark.sprite, of: mark, left: 326.6 - mark.width * 0.775, centre: 123, scale: 0.775, c)
+        draw(word.sprite, of: word, left: 326.6 - word.width * scale, centre: 159, scale: scale, c)
+        draw(Art.franco, dx: 27.4, dy: 198, c)
+        draw(Art.english, dx: 27.4, dy: 220, c)
     }
 
     private func tabBar(_ t: Double, _ c: GraphicsContext) {
-        for box in [CGRect(x: 23.5, y: 251, width: 247, height: 51), CGRect(x: 279.6, y: 251, width: 51, height: 51)] {
+        for box in [CGRect(x: 23.5, y: 300, width: 247, height: 51), CGRect(x: 279.6, y: 300, width: 51, height: 51)] {
             let shape = Path(roundedRect: box, cornerRadius: box.height / 2)
             var shadow = c
             shadow.addFilter(.shadow(color: colors.text.heading.opacity(NusukOpacity.hover), radius: 6, y: 2))
@@ -290,13 +259,11 @@ private struct Painter {
         }
         let down = Spec.tabTap + Spec.tapDown
         let pressed = Spec.ramp(t, down - 0.1, 0.1) * (1 - Spec.ramp(t, down + 0.7, 0.1))
-        c.fill(Path(roundedRect: CGRect(x: 28.5, y: 255.5, width: 62.5, height: 42), cornerRadius: 21),
+        c.fill(Path(roundedRect: CGRect(x: 28.5, y: 304.5, width: 62.5, height: 42), cornerRadius: 21),
                with: .color(colors.surface.pearl03.opacity(0.7 * pressed)))
         for sprite in [Art.tabSettings, Art.tabBookmarks, Art.tabIndex, Art.tabSearch, Art.tabNusuk] {
-            draw(sprite, dy: 121, c)
+            draw(sprite, dy: 170, c)
         }
-        c.fill(Path(roundedRect: CGRect(x: 117.7, y: 309.4, width: 118.2, height: 4.1), cornerRadius: 2.05),
-               with: .color(colors.surface.ink10))
     }
 
     // MARK: The settings under the page
@@ -309,22 +276,21 @@ private struct Painter {
         guard opacity > 0 else { return }
         var layer = c
         layer.opacity = opacity
-        layer.translateBy(x: 0, y: 14 * (1 - arrive))
+        layer.translateBy(x: 0, y: 8 * (1 - arrive))
         layer.drawLayer { content(t, $0) }
     }
 
     private func modeControls(_ t: Double, _ c: GraphicsContext) {
         let translation = Spec.ramp(t, Spec.translationTap + Spec.tapDown, 0.15)
-            - Spec.ramp(t, Spec.mushafTap + Spec.tapDown, 0.15)
-        draw(Art.titleMode, dy: 125, c)
-        choice(CGRect(x: 18.6, y: 225.4, width: 156.4, height: 84.5), selected: translation, c)
-        choice(CGRect(x: 181.5, y: 225.4, width: 156.4, height: 84.5), selected: 1 - translation, c)
-        draw(Art.modeTranslation, dy: 120, c)
-        draw(Art.modeMushaf, dy: 120, c)
+        draw(Art.titleMode, dy: 195, c)
+        choice(CGRect(x: 18.6, y: 298, width: 156.4, height: 84.5), selected: translation, c)
+        choice(CGRect(x: 181.5, y: 298, width: 156.4, height: 84.5), selected: 1 - translation, c)
+        draw(Art.modeTranslation, dy: 192.6, c)
+        draw(Art.modeMushaf, dy: 192.6, c)
     }
 
     private func colourControls(_ t: Double, _ c: GraphicsContext) {
-        draw(Art.titleColour, dy: 83, c)
+        draw(Art.titleColour, dy: 153, c)
         let blue = Spec.ramp(t, Spec.blueTap + Spec.tapDown, 0.15)
         let green = Spec.ramp(t, Spec.greenTap + Spec.tapDown, 0.15)
         let swatches: [(CGFloat, Color, Color, Sprite, Double)] = [
@@ -337,23 +303,23 @@ private struct Painter {
         // The row goes on to the left: it fades at the edge of the picture.
         c.drawLayer { row in
             for (x, fill, mark, sprite, selected) in swatches {
-                let shape = Path(roundedRect: CGRect(x: x, y: 226, width: 72.2, height: 82.1),
+                let shape = Path(roundedRect: CGRect(x: x, y: 298, width: 72.2, height: 82.1),
                                  cornerRadius: Spec.cardRadius, style: .continuous)
                 row.fill(shape, with: .color(colors.surface.white01))
                 row.fill(shape, with: .color(fill))
                 row.stroke(shape, with: .color(colors.surface.ivory02), lineWidth: Spec.hairline)
                 row.stroke(shape, with: .color(mark.opacity(selected)), lineWidth: 1.2)
-                draw(sprite, dy: 78, row)
+                draw(sprite, dy: 150, row)
             }
             row.blendMode = .destinationIn
-            row.fill(Path(CGRect(x: -60, y: 0, width: 414, height: 330)), with: .linearGradient(
+            row.fill(Path(CGRect(x: -60, y: 0, width: 414, height: 400)), with: .linearGradient(
                 Gradient(colors: [.clear, .black]), startPoint: .zero, endPoint: CGPoint(x: 22, y: 0)))
         }
     }
 
     private func lineControls(_ t: Double, _ c: GraphicsContext) {
-        draw(Art.titleLine, dy: 158, c)
-        c.fill(Path(roundedRect: CGRect(x: 18.6, y: 276, width: 319.3, height: 34), cornerRadius: Spec.cardRadius,
+        draw(Art.titleLine, dy: 175.75, c)
+        c.fill(Path(roundedRect: CGRect(x: 18.6, y: 298, width: 319.3, height: 34), cornerRadius: Spec.cardRadius,
                     style: .continuous), with: .color(colors.surface.ivory02))
         // Four bars that thicken, gold up to the thumb.
         let thumb = Spec.thumb(t)
@@ -361,7 +327,7 @@ private struct Painter {
             let shape = taper(bar, y: Spec.sliderY)
             c.fill(shape, with: .color(colors.surface.slate07))
             var gold = c
-            gold.clip(to: Path(CGRect(x: 0, y: 0, width: thumb, height: 330)))
+            gold.clip(to: Path(CGRect(x: 0, y: 0, width: thumb, height: 400)))
             gold.fill(shape, with: .color(colors.surface.longing))
         }
         let pill = Path(roundedRect: CGRect(x: thumb - 12.6, y: Spec.sliderY - 7.4, width: 25.2, height: 14.8),
@@ -371,38 +337,39 @@ private struct Painter {
     }
 
     private func ornamentControls(_ t: Double, _ c: GraphicsContext) {
-        let toothed = Spec.easeOut(Spec.ramp(t, Spec.ornamentTap + Spec.tapDown, 0.2))
-        draw(Art.titleOrnament, dy: 144, c)
+        let toothed = Spec.ramp(t, Spec.toothedTap + Spec.tapDown, 0.15)
+        let rectangle = Spec.ramp(t, Spec.rectangleTap + Spec.tapDown, 0.15)
+        draw(Art.titleOrnament, dy: 161.75, c)
         let buttons: [(CGFloat, Sprite, Sprite, Double)] = [
-            (18.6, Art.buttonRectangle, Art.buttonRectangleOn, 0),
-            (127.2, Art.buttonToothed, Art.buttonToothedOn, toothed),
+            (18.6, Art.buttonRectangle, Art.buttonRectangleOn, rectangle),
+            (127.2, Art.buttonToothed, Art.buttonToothedOn, toothed - rectangle),
             (235.8, Art.buttonCurved, Art.buttonCurvedOn, 1 - toothed),
         ]
         for (x, label, labelOn, on) in buttons {
-            let shape = Path(roundedRect: CGRect(x: x, y: 276, width: 102, height: 31), cornerRadius: 15.5)
+            let shape = Path(roundedRect: CGRect(x: x, y: 298, width: 102, height: 31), cornerRadius: 15.5)
             c.fill(shape, with: .color(colors.surface.ivory02))
             c.fill(shape, with: .color(colors.button.primarySurface.opacity(on)))
-            draw(label, dy: 66.4, opacity: 1 - on, c)
-            draw(labelOn, dy: 66.4, opacity: on, c)
+            draw(label, dy: 88.4, opacity: 1 - on, c)
+            draw(labelOn, dy: 88.4, opacity: on, c)
         }
     }
 
     private func touches(_ t: Double, _ c: GraphicsContext) {
-        touch(Spec.tap(t, at: Spec.tabTap, point: CGPoint(x: 59.8, y: 276.5)), c)
-        touch(Spec.tap(t, at: Spec.translationTap, point: CGPoint(x: 96.8, y: 276)), c)
-        touch(Spec.tap(t, at: Spec.mushafTap, point: CGPoint(x: 259.7, y: 276)), c)
-        touch(Spec.tap(t, at: Spec.blueTap, point: CGPoint(x: 141.7, y: 267)), c)
-        touch(Spec.tap(t, at: Spec.greenTap, point: CGPoint(x: 220.5, y: 267)), c)
+        touch(Spec.tap(t, at: Spec.tabTap, point: CGPoint(x: 59.8, y: 325.5)), c)
+        touch(Spec.tap(t, at: Spec.translationTap, point: CGPoint(x: 96.8, y: 348.6)), c)
+        touch(Spec.tap(t, at: Spec.blueTap, point: CGPoint(x: 141.7, y: 339)), c)
+        touch(Spec.tap(t, at: Spec.greenTap, point: CGPoint(x: 220.5, y: 339)), c)
         touch(Spec.press(t, from: Spec.lineTouch, to: Spec.lineSteps.last! + 0.4,
                          point: CGPoint(x: Spec.thumb(t), y: Spec.sliderY)), c)
         // Two fingers moving apart on the page itself.
         let first = Spec.sizeSteps.first!, last = Spec.sizeSteps.last!
         let spread = Spec.move(t, first - 0.15, last - first + 0.45)
         for side in [-1.0, 1.0] {
-            let point = CGPoint(x: 177 + side * (26 + 66 * spread), y: 160 - side * (20 + 46 * spread))
+            let point = CGPoint(x: 177 + side * (26 + 66 * spread), y: 172 - side * (18 + 38 * spread))
             touch(Spec.press(t, from: Spec.sizeTouch, to: last + 0.4, point: point), c)
         }
-        touch(Spec.tap(t, at: Spec.ornamentTap, point: CGPoint(x: 178.2, y: 291.5)), c)
+        touch(Spec.tap(t, at: Spec.toothedTap, point: CGPoint(x: 178.2, y: 313.5)), c)
+        touch(Spec.tap(t, at: Spec.rectangleTap, point: CGPoint(x: 69.6, y: 313.5)), c)
     }
 
     // MARK: Parts
@@ -471,8 +438,12 @@ private struct Painter {
 // MARK: - Spec
 
 private enum Spec {
-    /// The gray rectangle this takes the place of.
-    static let canvas = CGSize(width: 354, height: 320)
+    /// As wide as the gray rectangle it takes the place of, and 72 taller, so that the page has room.
+    static let canvas = CGSize(width: 354, height: 392)
+    /// The Mushaf page, the same in every frame.
+    static let page = CGRect(x: 12, y: 1, width: 330, height: 248)
+    /// The middle of the space under the basmala.
+    static let textCentre: CGFloat = 172
     static let cardRadius: CGFloat = 11.5
     static let hairline: CGFloat = 0.82
     static let touchDiameter: CGFloat = 40
@@ -491,35 +462,30 @@ private enum Spec {
     /// From a touch appearing to the finger being down.
     static let tapDown = 0.5
 
-    static let tabTap = 0.7
-    static let open = 1.3
-    static let modePanel = (in: 1.6, out: 4.9)
-    static let translationTap = 2.1
-    static let mushafTap = 3.7
-    static let colourPanel = (in: 5.1, out: 8.3)
-    static let blueTap = 5.5
-    static let greenTap = 6.7
-    static let linePanel = (in: 8.55, out: 11.4)
-    static let lineTouch = 9.0
-    static let lineSteps = [9.45, 9.9, 10.35]
-    static let sizePanel = (in: 11.65, out: 14.3)
-    static let sizeTouch = 11.95
-    static let sizeSteps = [12.45, 13.0]
-    static let ornamentPanel = (in: 14.55, out: 16.9)
-    static let ornamentTap = 14.95
-    static let close = 17.0
-    /// It rests on the whole page with every change made.
-    static let end = 17.6
-
-    /// The height of the page at each stage.
-    static func height(_ t: Double) -> CGFloat {
-        let changes: [(Double, CGFloat)] = [(open, -132), (8.4, 52), (11.5, 46), (14.4, -46), (close, 80)]
-        return changes.reduce(320) { $0 + $1.1 * move(t, $1.0, 0.45) }
-    }
+    /// The tab bar opens the settings, and is back when they close.
+    static let firstTabs = (in: -1.0, out: 1.2)
+    static let tabTap = 0.6
+    static let modePanel = (in: 1.45, out: 4.8)
+    static let translationTap = 1.95
+    static let colourPanel = (in: 5.05, out: 8.2)
+    static let blueTap = 5.45
+    static let greenTap = 6.65
+    static let linePanel = (in: 8.45, out: 11.1)
+    static let lineTouch = 8.8
+    static let lineSteps = [9.25, 9.7, 10.15]
+    static let sizePanel = (in: 11.35, out: 13.9)
+    static let sizeTouch = 11.65
+    static let sizeSteps = [12.15, 12.7]
+    static let ornamentPanel = (in: 14.15, out: 17.6)
+    static let toothedTap = 14.55
+    static let rectangleTap = 15.85
+    static let lastTabs = (in: 17.85, out: 100.0)
+    /// It rests on the page with every change made.
+    static let end = 18.3
 
     // MARK: Slider
 
-    static let sliderY: CGFloat = 293
+    static let sliderY: CGFloat = 315
     static let bars: [(x0: CGFloat, x1: CGFloat, h0: CGFloat, h1: CGFloat)] = [
         (29.2, 94.1, 3.2, 4.9), (104, 170.5, 4.4, 6.9), (178.7, 246.7, 5.9, 8.3), (253.3, 323.1, 7.2, 9.9),
     ]
@@ -560,10 +526,12 @@ private enum Spec {
 
     /// The sizes, and where every word is at each. The first is the Mushaf page as it is.
     static let sizes: [CGFloat] = [0.775, 0.94, 1.12]
-    static let pages: [[Place]] = sizes.map(page)
+    static let pages: [[Place]] = sizes.map(layout)
+    /// How many whole lines the page has room for at each size.
+    static let rows = [3, 2, 2]
 
     /// Fills lines from the right in reading order. A verse mark never starts a line.
-    private static func page(scale: CGFloat) -> [Place] {
+    private static func layout(scale: CGFloat) -> [Place] {
         let words = Art.words
         let available = 301 / scale
         // The space the artwork has between two neighbours; a plain space where a line ended.
@@ -690,119 +658,119 @@ private enum Art {
         return image
     }
 
-    static let tabSettings = Sprite(1462, 863, 143, 134, at: 41.75, 139.75)
-    static let tabBookmarks = Sprite(1298, 1007, 128, 123, at: 101.5, 140.25)
-    static let tabIndex = Sprite(872, 1007, 117, 124, at: 160.75, 142.25)
-    static let tabSearch = Sprite(1865, 863, 98, 132, at: 221, 139.75)
-    static let tabNusuk = Sprite(707, 1478, 75, 73, at: 295.75, 146.5)
-    static let titleMode = Sprite(1091, 1478, 266, 71, at: 261.25, 73.5)
+    static let tabSettings = Sprite(1462, 1035, 143, 134, at: 41.75, 139.75)
+    static let tabBookmarks = Sprite(1298, 1179, 128, 123, at: 101.5, 140.25)
+    static let tabIndex = Sprite(872, 1179, 117, 124, at: 160.75, 142.25)
+    static let tabSearch = Sprite(1865, 1035, 98, 132, at: 221, 139.75)
+    static let tabNusuk = Sprite(272, 1650, 75, 73, at: 295.75, 146.5)
+    static let titleMode = Sprite(656, 1650, 266, 71, at: 261.25, 73.5)
     static let modeTranslation = Sprite(609, 2, 364, 224, at: 51.25, 120.25)
     static let modeMushaf = Sprite(243, 2, 364, 226, at: 214.25, 120.25)
-    static let titleColour = Sprite(2, 1585, 273, 67, at: 259, 116.25)
-    static let colourPurple = Sprite(277, 1585, 168, 67, at: -37, 201.5)
+    static let titleColour = Sprite(1478, 1650, 273, 67, at: 259, 116.25)
+    static let colourPurple = Sprite(1753, 1650, 168, 67, at: -37, 201.5)
     static let colourGrey = Sprite(2, 2, 119, 232, at: 48, 160.25)
     static let colourBlue = Sprite(975, 2, 118, 221, at: 127, 160.25)
     static let colourGreen = Sprite(1095, 2, 118, 221, at: 205.75, 160.25)
     static let colourGold = Sprite(123, 2, 118, 232, at: 284.5, 160.25)
-    static let titleLine = Sprite(1359, 1478, 281, 70, at: 257, 92.75)
-    static let titleSize = Sprite(784, 1478, 305, 72, at: 251.5, 52.75)
-    static let titleOrnament = Sprite(1642, 1478, 269, 69, at: 260.5, 106.75)
-    static let curvedGold = Sprite(2, 395, 1113, 154, at: 39.25, 151.5)
-    static let curvedBlue = Sprite(2, 551, 1113, 154, at: 39.25, 151.5)
-    static let curvedGreen = Sprite(2, 707, 1113, 154, at: 39.25, 151.5)
-    static let toothedGreen = Sprite(2, 236, 1157, 157, at: 33.5, 151.5)
-    static let basmala = Sprite(1238, 1370, 730, 106, at: 85.75, 203.5)
-    static let juz = Sprite(473, 1478, 232, 77, at: 258.5, 49.5)
-    static let surah = Sprite(272, 1478, 199, 77, at: 69, 49.5)
-    static let play = Sprite(1866, 1585, 40, 46, at: 38.25, 66)
-    static let more = Sprite(1908, 1585, 14, 42, at: 105.75, 66.5)
-    static let english = Sprite(1085, 1585, 527, 51, at: 0, -9.25)
-    static let buttonRectangle = Sprite(447, 1585, 179, 61, at: 47.25, 218.5)
-    static let buttonRectangleOn = Sprite(628, 1585, 179, 61, at: 47.25, 218.5)
-    static let buttonToothed = Sprite(1614, 1585, 124, 51, at: 162.75, 221)
-    static let buttonToothedOn = Sprite(1740, 1585, 124, 51, at: 162.75, 221)
-    static let buttonCurved = Sprite(809, 1585, 136, 59, at: 269.75, 219)
-    static let buttonCurvedOn = Sprite(947, 1585, 136, 59, at: 269.75, 219)
+    static let titleLine = Sprite(924, 1650, 281, 70, at: 257, 92.75)
+    static let titleSize = Sprite(349, 1650, 305, 72, at: 251.5, 52.75)
+    static let titleOrnament = Sprite(1207, 1650, 269, 69, at: 260.5, 106.75)
+    static let curvedGold = Sprite(2, 567, 1113, 154, at: 39.25, 151.5)
+    static let curvedBlue = Sprite(2, 723, 1113, 154, at: 39.25, 151.5)
+    static let curvedGreen = Sprite(2, 879, 1113, 154, at: 39.25, 151.5)
+    static let toothedGreen = Sprite(2, 408, 1157, 157, at: 33.5, 151.5)
+    static let basmala = Sprite(1238, 1542, 730, 106, at: 85.75, 203.5)
+    static let play = Sprite(1421, 1757, 40, 46, at: 38.25, 66)
+    static let more = Sprite(1699, 1757, 14, 42, at: 105.75, 66.5)
+    static let english = Sprite(640, 1757, 527, 51, at: 0, -9.25)
+    static let franco = Sprite(1463, 1757, 234, 42, at: -1, -9.25)
+    static let rectangleGreen = Sprite(2, 236, 1155, 170, at: 34.25, 149.75)
+    static let buttonRectangle = Sprite(2, 1757, 179, 61, at: 47.25, 218.5)
+    static let buttonRectangleOn = Sprite(183, 1757, 179, 61, at: 47.25, 218.5)
+    static let buttonToothed = Sprite(1169, 1757, 124, 51, at: 162.75, 221)
+    static let buttonToothedOn = Sprite(1295, 1757, 124, 51, at: 162.75, 221)
+    static let buttonCurved = Sprite(364, 1757, 136, 59, at: 269.75, 219)
+    static let buttonCurvedOn = Sprite(502, 1757, 136, 59, at: 269.75, 219)
     static let marksBlue: [Sprite] = [
-        Sprite(727, 1262, 101, 106, at: 295, -13.4),
-        Sprite(933, 1262, 101, 106, at: 167, -13.4),
-        Sprite(1139, 1262, 101, 106, at: -1, -13.4),
-        Sprite(1757, 1262, 101, 106, at: 169, -13.4),
-        Sprite(2, 1370, 101, 106, at: 317, -13.4),
-        Sprite(208, 1370, 101, 106, at: 154, -13.4),
-        Sprite(414, 1370, 101, 106, at: -1, -13.4),
-        Sprite(826, 1370, 101, 106, at: 193, -13.4),
-        Sprite(1032, 1370, 101, 106, at: -1, -13.4),
-        Sprite(2, 1262, 102, 106, at: 204, -13.25),
-        Sprite(210, 1262, 102, 106, at: -1, -13.25),
+        Sprite(727, 1434, 101, 106, at: 295, -13.4),
+        Sprite(933, 1434, 101, 106, at: 167, -13.4),
+        Sprite(1139, 1434, 101, 106, at: -1, -13.4),
+        Sprite(1757, 1434, 101, 106, at: 169, -13.4),
+        Sprite(2, 1542, 101, 106, at: 317, -13.4),
+        Sprite(208, 1542, 101, 106, at: 154, -13.4),
+        Sprite(414, 1542, 101, 106, at: -1, -13.4),
+        Sprite(826, 1542, 101, 106, at: 193, -13.4),
+        Sprite(1032, 1542, 101, 106, at: -1, -13.4),
+        Sprite(2, 1434, 102, 106, at: 204, -13.25),
+        Sprite(210, 1434, 102, 106, at: -1, -13.25),
     ]
     static let marksGreen: [Sprite] = [
-        Sprite(830, 1262, 101, 106, at: 295, -13.4),
-        Sprite(1036, 1262, 101, 106, at: 167, -13.4),
-        Sprite(1242, 1262, 101, 106, at: -1, -13.4),
-        Sprite(1860, 1262, 101, 106, at: 169, -13.4),
-        Sprite(105, 1370, 101, 106, at: 317, -13.4),
-        Sprite(311, 1370, 101, 106, at: 154, -13.4),
-        Sprite(517, 1370, 101, 106, at: -1, -13.4),
-        Sprite(929, 1370, 101, 106, at: 193, -13.4),
-        Sprite(1135, 1370, 101, 106, at: -1, -13.4),
-        Sprite(106, 1262, 102, 106, at: 204, -13.25),
-        Sprite(314, 1262, 102, 106, at: -1, -13.25),
+        Sprite(830, 1434, 101, 106, at: 295, -13.4),
+        Sprite(1036, 1434, 101, 106, at: 167, -13.4),
+        Sprite(1242, 1434, 101, 106, at: -1, -13.4),
+        Sprite(1860, 1434, 101, 106, at: 169, -13.4),
+        Sprite(105, 1542, 101, 106, at: 317, -13.4),
+        Sprite(311, 1542, 101, 106, at: 154, -13.4),
+        Sprite(517, 1542, 101, 106, at: -1, -13.4),
+        Sprite(929, 1542, 101, 106, at: 193, -13.4),
+        Sprite(1135, 1542, 101, 106, at: -1, -13.4),
+        Sprite(106, 1434, 102, 106, at: 204, -13.25),
+        Sprite(314, 1434, 102, 106, at: -1, -13.25),
     ]
 
     /// Ad-Duha, verses 1 to 11, in reading order.
     static let words: [Word] = [
-        Word(Sprite(1653, 707, 272, 144, at: 317.75, -19.15), left: 318.89, right: 384.69, line: 0),
-        Word(Sprite(418, 1262, 101, 106, at: 295, -13.4), left: 296, right: 319.1, line: 0, mark: 1),
-        Word(Sprite(1416, 2, 165, 166, at: 253, -23.65), left: 254.13, right: 293.07, line: 0),
-        Word(Sprite(108, 1007, 88, 128, at: 232.75, -15.4), left: 233.88, right: 253.71, line: 0),
-        Word(Sprite(1015, 1140, 167, 115, at: 190.5, -10.4), left: 191.58, right: 231.02, line: 0),
-        Word(Sprite(521, 1262, 101, 106, at: 167, -13.4), left: 168, right: 191.1, line: 0, mark: 2),
-        Word(Sprite(204, 1478, 66, 90, at: 149.75, -14.4), left: 150.85, right: 165.01, line: 0),
-        Word(Sprite(818, 1140, 195, 116, at: 101.75, -15.9), left: 102.81, right: 149.46, line: 0),
-        Word(Sprite(1630, 1007, 141, 122, at: 68.25, -18.65), left: 69.4, right: 102.48, line: 0),
-        Word(Sprite(1553, 1140, 101, 108, at: 46.5, -13.9), left: 47.68, right: 70.6, line: 0),
-        Word(Sprite(1398, 707, 94, 145, at: 23.25, -18.4), left: 24.35, right: 45.62, line: 0),
-        Word(Sprite(624, 1262, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 0, mark: 3),
-        Word(Sprite(1607, 863, 256, 132, at: 322, -16.15), left: 323.23, right: 384.85, line: 1),
-        Word(Sprite(1184, 1140, 148, 111, at: 286.5, -12.15), left: 287.67, right: 322.38, line: 1),
-        Word(Sprite(2, 1007, 104, 131, at: 263, -19.9), left: 264.17, right: 287.77, line: 1),
-        Word(Sprite(104, 1478, 98, 94, at: 242.5, -5.4), left: 243.73, right: 265.81, line: 1),
-        Word(Sprite(1215, 2, 199, 168, at: 191.75, -22.65), left: 192.79, right: 240.43, line: 1),
-        Word(Sprite(1345, 1262, 101, 106, at: 169, -13.4), left: 170, right: 193.1, line: 1, mark: 4),
-        Word(Sprite(599, 863, 253, 138, at: 106.25, -16.4), left: 107.44, right: 168.48, line: 1),
-        Word(Sprite(2, 1140, 298, 120, at: 36.75, -12.9), left: 37.88, right: 110.14, line: 1),
-        Word(Sprite(348, 1007, 152, 127, at: -2.25, -15.9), left: -1.22, right: 34.55, line: 1),
-        Word(Sprite(1773, 1007, 191, 121, at: 338.5, -12.9), left: 339.59, right: 385.14, line: 2),
-        Word(Sprite(1448, 1262, 101, 106, at: 317, -13.4), left: 318, right: 341.1, line: 2, mark: 5),
-        Word(Sprite(1161, 236, 92, 157, at: 294.5, -21.4), left: 295.73, right: 316.4, line: 2),
-        Word(Sprite(244, 863, 178, 140, at: 255.25, -14.4), left: 256.27, right: 298.58, line: 2),
-        Word(Sprite(991, 1007, 149, 124, at: 218.75, -11.9), left: 219.92, right: 254.81, line: 2),
-        Word(Sprite(854, 863, 177, 137, at: 175.5, -13.4), left: 176.74, right: 218.67, line: 2),
-        Word(Sprite(1551, 1262, 101, 106, at: 154, -13.4), left: 155, right: 178.1, line: 2, mark: 6),
-        Word(Sprite(1334, 1140, 217, 110, at: 102.5, -11.15), left: 103.53, right: 155.64, line: 2),
-        Word(Sprite(1494, 707, 157, 144, at: 65.25, -21.9), left: 66.32, right: 103.48, line: 2),
-        Word(Sprite(689, 1007, 181, 126, at: 24, -12.65), left: 25.01, right: 68, line: 2),
-        Word(Sprite(1654, 1262, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 2, mark: 7),
-        Word(Sprite(302, 1140, 285, 117, at: 315.75, -14.9), left: 316.91, right: 385.87, line: 3),
-        Word(Sprite(424, 863, 173, 138, at: 270.5, -16.4), left: 271.55, right: 312.69, line: 3),
-        Word(Sprite(1583, 2, 217, 164, at: 214.75, -20.15), left: 215.97, right: 267.98, line: 3),
-        Word(Sprite(620, 1370, 101, 106, at: 193, -13.4), left: 194, right: 217.1, line: 3, mark: 8),
-        Word(Sprite(1142, 1007, 154, 125, at: 153.75, -21.15), left: 154.85, right: 191.03, line: 3),
-        Word(Sprite(2, 863, 240, 142, at: 94.5, -19.15), left: 95.57, right: 153.4, line: 3),
-        Word(Sprite(2, 1478, 100, 105, at: 71.5, -16.4), left: 72.73, right: 95.4, line: 3),
-        Word(Sprite(1428, 1007, 200, 122, at: 21, -14.65), left: 22.01, right: 69.93, line: 3),
-        Word(Sprite(723, 1370, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 3, mark: 9),
-        Word(Sprite(1117, 707, 140, 153, at: 351.25, -17.25), left: 352.48, right: 385.05, line: 4),
-        Word(Sprite(1033, 863, 225, 135, at: 295.25, -12.75), left: 296.38, right: 350.44, line: 4),
-        Word(Sprite(1656, 1140, 105, 106, at: 269.25, -10.75), left: 270.28, right: 294.29, line: 4),
-        Word(Sprite(502, 1007, 185, 126, at: 220.75, -10), left: 221.94, right: 265.79, line: 4),
-        Word(Sprite(1763, 1140, 102, 106, at: 204, -13.25), left: 205.2, right: 228.3, line: 4, mark: 10),
-        Word(Sprite(1259, 707, 137, 150, at: 167.5, -17.25), left: 168.57, right: 200.59, line: 4),
-        Word(Sprite(589, 1140, 227, 117, at: 112.75, -7), left: 113.78, right: 168.4, line: 4),
-        Word(Sprite(198, 1007, 148, 126, at: 73.75, -8), left: 74.9, right: 109.58, line: 4),
-        Word(Sprite(1260, 863, 200, 134, at: 23.25, -13.25), left: 24.34, right: 72.22, line: 4),
-        Word(Sprite(1867, 1140, 102, 106, at: -1, -13.25), left: 0.2, right: 23.3, line: 4, mark: 11),
+        Word(Sprite(1653, 879, 272, 144, at: 317.75, -19.15), left: 318.89, right: 384.69, line: 0),
+        Word(Sprite(418, 1434, 101, 106, at: 295, -13.4), left: 296, right: 319.1, line: 0, mark: 1),
+        Word(Sprite(1360, 236, 165, 166, at: 253, -23.65), left: 254.13, right: 293.07, line: 0),
+        Word(Sprite(108, 1179, 88, 128, at: 232.75, -15.4), left: 233.88, right: 253.71, line: 0),
+        Word(Sprite(1015, 1312, 167, 115, at: 190.5, -10.4), left: 191.58, right: 231.02, line: 0),
+        Word(Sprite(521, 1434, 101, 106, at: 167, -13.4), left: 168, right: 191.1, line: 0, mark: 2),
+        Word(Sprite(204, 1650, 66, 90, at: 149.75, -14.4), left: 150.85, right: 165.01, line: 0),
+        Word(Sprite(818, 1312, 195, 116, at: 101.75, -15.9), left: 102.81, right: 149.46, line: 0),
+        Word(Sprite(1630, 1179, 141, 122, at: 68.25, -18.65), left: 69.4, right: 102.48, line: 0),
+        Word(Sprite(1553, 1312, 101, 108, at: 46.5, -13.9), left: 47.68, right: 70.6, line: 0),
+        Word(Sprite(1398, 879, 94, 145, at: 23.25, -18.4), left: 24.35, right: 45.62, line: 0),
+        Word(Sprite(624, 1434, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 0, mark: 3),
+        Word(Sprite(1607, 1035, 256, 132, at: 322, -16.15), left: 323.23, right: 384.85, line: 1),
+        Word(Sprite(1184, 1312, 148, 111, at: 286.5, -12.15), left: 287.67, right: 322.38, line: 1),
+        Word(Sprite(2, 1179, 104, 131, at: 263, -19.9), left: 264.17, right: 287.77, line: 1),
+        Word(Sprite(104, 1650, 98, 94, at: 242.5, -5.4), left: 243.73, right: 265.81, line: 1),
+        Word(Sprite(1159, 236, 199, 168, at: 191.75, -22.65), left: 192.79, right: 240.43, line: 1),
+        Word(Sprite(1345, 1434, 101, 106, at: 169, -13.4), left: 170, right: 193.1, line: 1, mark: 4),
+        Word(Sprite(599, 1035, 253, 138, at: 106.25, -16.4), left: 107.44, right: 168.48, line: 1),
+        Word(Sprite(2, 1312, 298, 120, at: 36.75, -12.9), left: 37.88, right: 110.14, line: 1),
+        Word(Sprite(348, 1179, 152, 127, at: -2.25, -15.9), left: -1.22, right: 34.55, line: 1),
+        Word(Sprite(1773, 1179, 191, 121, at: 338.5, -12.9), left: 339.59, right: 385.14, line: 2),
+        Word(Sprite(1448, 1434, 101, 106, at: 317, -13.4), left: 318, right: 341.1, line: 2, mark: 5),
+        Word(Sprite(1161, 408, 92, 157, at: 294.5, -21.4), left: 295.73, right: 316.4, line: 2),
+        Word(Sprite(244, 1035, 178, 140, at: 255.25, -14.4), left: 256.27, right: 298.58, line: 2),
+        Word(Sprite(991, 1179, 149, 124, at: 218.75, -11.9), left: 219.92, right: 254.81, line: 2),
+        Word(Sprite(854, 1035, 177, 137, at: 175.5, -13.4), left: 176.74, right: 218.67, line: 2),
+        Word(Sprite(1551, 1434, 101, 106, at: 154, -13.4), left: 155, right: 178.1, line: 2, mark: 6),
+        Word(Sprite(1334, 1312, 217, 110, at: 102.5, -11.15), left: 103.53, right: 155.64, line: 2),
+        Word(Sprite(1494, 879, 157, 144, at: 65.25, -21.9), left: 66.32, right: 103.48, line: 2),
+        Word(Sprite(689, 1179, 181, 126, at: 24, -12.65), left: 25.01, right: 68, line: 2),
+        Word(Sprite(1654, 1434, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 2, mark: 7),
+        Word(Sprite(302, 1312, 285, 117, at: 315.75, -14.9), left: 316.91, right: 385.87, line: 3),
+        Word(Sprite(424, 1035, 173, 138, at: 270.5, -16.4), left: 271.55, right: 312.69, line: 3),
+        Word(Sprite(1527, 236, 217, 164, at: 214.75, -20.15), left: 215.97, right: 267.98, line: 3),
+        Word(Sprite(620, 1542, 101, 106, at: 193, -13.4), left: 194, right: 217.1, line: 3, mark: 8),
+        Word(Sprite(1142, 1179, 154, 125, at: 153.75, -21.15), left: 154.85, right: 191.03, line: 3),
+        Word(Sprite(2, 1035, 240, 142, at: 94.5, -19.15), left: 95.57, right: 153.4, line: 3),
+        Word(Sprite(2, 1650, 100, 105, at: 71.5, -16.4), left: 72.73, right: 95.4, line: 3),
+        Word(Sprite(1428, 1179, 200, 122, at: 21, -14.65), left: 22.01, right: 69.93, line: 3),
+        Word(Sprite(723, 1542, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 3, mark: 9),
+        Word(Sprite(1117, 879, 140, 153, at: 351.25, -17.25), left: 352.48, right: 385.05, line: 4),
+        Word(Sprite(1033, 1035, 225, 135, at: 295.25, -12.75), left: 296.38, right: 350.44, line: 4),
+        Word(Sprite(1656, 1312, 105, 106, at: 269.25, -10.75), left: 270.28, right: 294.29, line: 4),
+        Word(Sprite(502, 1179, 185, 126, at: 220.75, -10), left: 221.94, right: 265.79, line: 4),
+        Word(Sprite(1763, 1312, 102, 106, at: 204, -13.25), left: 205.2, right: 228.3, line: 4, mark: 10),
+        Word(Sprite(1259, 879, 137, 150, at: 167.5, -17.25), left: 168.57, right: 200.59, line: 4),
+        Word(Sprite(589, 1312, 227, 117, at: 112.75, -7), left: 113.78, right: 168.4, line: 4),
+        Word(Sprite(198, 1179, 148, 126, at: 73.75, -8), left: 74.9, right: 109.58, line: 4),
+        Word(Sprite(1260, 1035, 200, 134, at: 23.25, -13.25), left: 24.34, right: 72.22, line: 4),
+        Word(Sprite(1867, 1312, 102, 106, at: -1, -13.25), left: 0.2, right: 23.3, line: 4, mark: 11),
     ]
 }
 
