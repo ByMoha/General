@@ -54,7 +54,7 @@ import kotlin.math.atan2
 /**
  * Shows what people can adjust in the Mushaf. Bilal opens it, with the sheet's text under him. Then
  * Ad-Duha fills the picture, the settings open under it, and each choice changes the page: reading mode,
- * colour, line height, ornament, word size. Bilal and the text come back at the end, and stay.
+ * colour, line height, ornament, word size. Bilal and the text come back at the end, rest, and it repeats.
  *
  * Storyboard: Figma 📜 Quran › section "Animation 02" (1772:26183), second row. In the "Check out new
  * features" sheet (1757:54259) it takes the place of the gray rectangle and of the Bilal and text above
@@ -66,10 +66,10 @@ import kotlin.math.atan2
  * are in one image, res/drawable-nodpi/quran_settings_art.png; Bilal, the page, cards, slider and touches
  * are drawn here. Arabic, light theme.
  *
- * It plays once. Change [restartKey] to play it again. It moves by itself for longer than 5 s, so a tap on
- * the picture pauses and resumes it (WCAG 2.2.2). When the system has animations turned off it shows the
- * last frame, still. The touch points are not DL components (Proposed): they are drawn with DL colours. This
- * mirrors the iOS `QuranSettingsView`.
+ * It repeats for as long as it is on screen. Change [restartKey] to start again from the first frame. It moves
+ * by itself for longer than 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2). When the system
+ * has animations turned off it shows Bilal and the text, still. The touch points are not DL components
+ * (Proposed): they are drawn with DL colours. This mirrors the iOS `QuranSettingsView`.
  *
  * @param isPlaying pauses and resumes it where it is.
  * @param restartKey change this value to start again from the first frame.
@@ -98,8 +98,7 @@ fun QuranSettings(
     LaunchedEffect(isPlaying, tapPaused, restartKey, animationsEnabled) {
         if (!isPlaying || tapPaused || !animationsEnabled) return@LaunchedEffect
         var last = withFrameNanos { it }
-        // Stops by itself on the last frame.
-        while (!SettingsSpec.isDone(elapsedNanos)) {
+        while (true) {
             val now = withFrameNanos { it }
             elapsedNanos += now - last
             last = now
@@ -112,20 +111,20 @@ fun QuranSettings(
             .aspectRatio(SettingsSpec.WIDTH / SettingsSpec.HEIGHT)
             .pointerInput(isPlaying, animationsEnabled, restartKey) {
                 detectTapGestures {
-                    if (isPlaying && animationsEnabled && !SettingsSpec.isDone(elapsedNanos)) tapPaused = !tapPaused
+                    if (isPlaying && animationsEnabled) tapPaused = !tapPaused
                 }
             }
             // The picture shows the sheet's text, so TalkBack reads it here.
             .clearAndSetSemantics { contentDescription = MESSAGE },
     ) {
-        val time = if (animationsEnabled) (elapsedNanos / 1e9).toFloat() else SettingsSpec.END
+        val time = if (animationsEnabled) SettingsSpec.moment(elapsedNanos / 1e9) else SettingsSpec.END
         scale(size.width / SettingsSpec.WIDTH, pivot = Offset.Zero) {
             with(painter) { draw(time, tapPaused) }
         }
     }
 }
 
-private const val MESSAGE = "تحكم في اللغة، المسافة بين الاسطر، حجم الكلمات، والألوان"
+private const val MESSAGE = "تحكم في اللغة، تباعد الأسطر، حجم الكلمات، والألوان"
 
 /** Draws one moment of the animation, in the 354-wide units of the Figma frames. It never mirrors. */
 private class SettingsPainter(private val colors: NusukColors, private val art: ImageBitmap) {
@@ -664,12 +663,20 @@ private object SettingsSpec {
     /** It rests on the whole page with every change made, then leaves. */
     const val PAGE_OUT = 20.9f
 
-    /** Bilal and the text come first, then the page, then Bilal and the text again, to stay. */
+    /** Bilal and the text come first, then the page, then Bilal and the text again. */
     const val PAGE_IN = 3.7f
     const val BILAL_BACK = PAGE_IN + PAGE_OUT + 0.2f
-    /** He looks where he looks in the sheet. Nothing moves after this. */
+    /** He looks where he looks in the sheet, and nothing moves for this long. */
     const val END = BILAL_BACK + 3.5f
-    fun isDone(nanos: Long): Boolean = nanos / 1e9 >= END
+    const val REST = 4f
+    /**
+     * Then he looks up, and it goes round. The last scene is also the first, so he does not leave and come
+     * back: it goes on from the moment in the first scene where the words are in and he looks up.
+     */
+    const val LAP = END + REST + 0.5f
+    const val AGAIN = 2.25f
+    fun moment(elapsed: Double): Float =
+        (if (elapsed < LAP) elapsed else AGAIN + (elapsed - LAP) % (LAP - AGAIN)).toFloat()
 
     // Bilal and the text, from the moment they come.
 
@@ -755,11 +762,11 @@ private object SettingsSpec {
 
     /**
      * Where he looks: when he starts to turn, for how long, and where to. 0 is ahead, 1 is all the way to the
-     * left or down, -1 all the way to the right. He follows the words from right to left, looks up, and at
-     * the end rests as in the sheet.
+     * left or down, -1 all the way to the right. He follows the words from right to left and looks up. The
+     * last time he then looks left, as in the sheet, and up again when it goes round.
      */
     private val looks = listOf(Look(0.5f, 0.4f, -0.8f, 0.4f), Look(0.9f, 0.7f, 0.8f, 0.45f), Look(1.7f, 0.5f, 0f, 0f))
-    private val rest = Look(2.85f, 0.55f, 1f, 0f)
+    private val lastLooks = listOf(Look(2.85f, 0.55f, 1f, 0f), Look(END + REST - BILAL_BACK, 0.5f, 0f, 0f))
     private const val BLINK = 2.4f
 
     /** His eyes change from one face into the next in one smooth move, place and shape together. They blink once. */
@@ -767,7 +774,7 @@ private object SettingsSpec {
         var side = 0f
         var toDown = 0f
         var last = Look(0f, 0f, 0f, 0f)
-        for (look in if (stays) looks + rest else looks) {
+        for (look in if (stays) looks + lastLooks else looks) {
             val turn = smooth(ramp(t, look.at, look.over))
             side += (look.side - last.side) * turn
             toDown += (look.down - last.down) * turn
@@ -877,130 +884,129 @@ private object SettingsArt {
     val tabBookmarks = Sprite(1372, 1179, 128, 123, 101.5f, 140.25f)
     val tabIndex = Sprite(946, 1179, 117, 124, 160.75f, 142.25f)
     val tabSearch = Sprite(1865, 1035, 98, 132, 221f, 139.75f)
-    val tabNusuk = Sprite(627, 1760, 75, 73, 295.75f, 146.5f)
-    val titleMode = Sprite(1132, 1760, 266, 71, 261.25f, 73.5f)
+    val tabNusuk = Sprite(426, 1763, 75, 73, 295.75f, 146.5f)
+    val titleMode = Sprite(810, 1763, 266, 71, 261.25f, 73.5f)
     val modeTranslation = Sprite(609, 2, 364, 224, 51.25f, 120.25f)
     val modeMushaf = Sprite(243, 2, 364, 226, 214.25f, 120.25f)
-    val titleColour = Sprite(2, 1839, 273, 67, 259f, 116.25f)
-    val colourPurple = Sprite(277, 1839, 168, 67, -37f, 201.5f)
+    val titleColour = Sprite(1632, 1763, 273, 67, 259f, 116.25f)
+    val colourPurple = Sprite(2, 1842, 168, 67, -37f, 201.5f)
     val colourGrey = Sprite(2, 2, 119, 232, 48f, 160.25f)
     val colourBlue = Sprite(975, 2, 118, 221, 127f, 160.25f)
     val colourGreen = Sprite(1095, 2, 118, 221, 205.75f, 160.25f)
     val colourGold = Sprite(123, 2, 118, 232, 284.5f, 160.25f)
-    val titleLine = Sprite(1400, 1760, 281, 70, 257f, 92.75f)
-    val titleSize = Sprite(704, 1760, 305, 72, 251.5f, 52.75f)
-    val titleOrnament = Sprite(1683, 1760, 269, 69, 260.5f, 106.75f)
+    val titleLine = Sprite(1078, 1763, 281, 70, 257f, 92.75f)
+    val titleSize = Sprite(503, 1763, 305, 72, 251.5f, 52.75f)
+    val titleOrnament = Sprite(1361, 1763, 269, 69, 260.5f, 106.75f)
     val curvedGold = Sprite(2, 567, 1113, 154, 39.25f, 151.5f)
     val curvedBlue = Sprite(2, 723, 1113, 154, 39.25f, 151.5f)
     val curvedGreen = Sprite(2, 879, 1113, 154, 39.25f, 151.5f)
     val toothedGreen = Sprite(2, 408, 1157, 157, 33.5f, 151.5f)
-    val basmala = Sprite(2, 1652, 730, 106, 85.75f, 203.5f)
-    val juz = Sprite(203, 1760, 232, 77, 258.5f, 49.5f)
-    val surah = Sprite(2, 1760, 199, 77, 69f, 49.5f)
-    val play = Sprite(1866, 1839, 40, 46, 38.25f, 66f)
-    val more = Sprite(238, 1908, 14, 42, 105.75f, 66.5f)
-    val english = Sprite(1085, 1839, 527, 51, 0f, -9.25f)
-    val franco = Sprite(2, 1908, 234, 42, -1f, -9.25f)
+    val basmala = Sprite(105, 1655, 730, 106, 85.75f, 203.5f)
+    val juz = Sprite(2, 1763, 232, 77, 258.5f, 49.5f)
+    val surah = Sprite(1782, 1655, 199, 77, 69f, 49.5f)
+    val play = Sprite(1591, 1842, 40, 46, 38.25f, 66f)
+    val more = Sprite(1869, 1842, 14, 42, 105.75f, 66.5f)
+    val english = Sprite(810, 1842, 527, 51, 0f, -9.25f)
+    val franco = Sprite(1633, 1842, 234, 42, -1f, -9.25f)
     val rectangleGreen = Sprite(2, 236, 1155, 170, 34.25f, 149.75f)
-    val buttonRectangle = Sprite(447, 1839, 179, 61, 47.25f, 218.5f)
-    val buttonRectangleOn = Sprite(628, 1839, 179, 61, 47.25f, 218.5f)
-    val buttonToothed = Sprite(1614, 1839, 124, 51, 162.75f, 221f)
-    val buttonToothedOn = Sprite(1740, 1839, 124, 51, 162.75f, 221f)
-    val buttonCurved = Sprite(809, 1839, 136, 59, 269.75f, 219f)
-    val buttonCurvedOn = Sprite(947, 1839, 136, 59, 269.75f, 219f)
+    val buttonRectangle = Sprite(172, 1842, 179, 61, 47.25f, 218.5f)
+    val buttonRectangleOn = Sprite(353, 1842, 179, 61, 47.25f, 218.5f)
+    val buttonToothed = Sprite(1339, 1842, 124, 51, 162.75f, 221f)
+    val buttonToothedOn = Sprite(1465, 1842, 124, 51, 162.75f, 221f)
+    val buttonCurved = Sprite(534, 1842, 136, 59, 269.75f, 219f)
+    val buttonCurvedOn = Sprite(672, 1842, 136, 59, 269.75f, 219f)
     val bilalGlow = Sprite(1527, 236, 152, 164, -9f, -9f)
     val marksBlue = listOf(
-        Sprite(1145, 1434, 101, 106, 295f, -13.4f),
-        Sprite(1351, 1434, 101, 106, 167f, -13.4f),
-        Sprite(1557, 1434, 101, 106, -1f, -13.4f),
-        Sprite(208, 1544, 101, 106, 169f, -13.4f),
-        Sprite(414, 1544, 101, 106, 317f, -13.4f),
-        Sprite(620, 1544, 101, 106, 154f, -13.4f),
-        Sprite(826, 1544, 101, 106, -1f, -13.4f),
-        Sprite(1238, 1544, 101, 106, 193f, -13.4f),
-        Sprite(1444, 1544, 101, 106, -1f, -13.4f),
-        Sprite(420, 1434, 102, 106, 204f, -13.25f),
-        Sprite(628, 1434, 102, 106, -1f, -13.25f),
+        Sprite(1563, 1434, 101, 106, 295f, -13.4f),
+        Sprite(1769, 1434, 101, 106, 167f, -13.4f),
+        Sprite(2, 1547, 101, 106, -1f, -13.4f),
+        Sprite(620, 1547, 101, 106, 169f, -13.4f),
+        Sprite(826, 1547, 101, 106, 317f, -13.4f),
+        Sprite(1032, 1547, 101, 106, 154f, -13.4f),
+        Sprite(1238, 1547, 101, 106, -1f, -13.4f),
+        Sprite(1650, 1547, 101, 106, 193f, -13.4f),
+        Sprite(1856, 1547, 101, 106, -1f, -13.4f),
+        Sprite(838, 1434, 102, 106, 204f, -13.25f),
+        Sprite(1046, 1434, 102, 106, -1f, -13.25f),
     )
     val marksGreen = listOf(
-        Sprite(1248, 1434, 101, 106, 295f, -13.4f),
-        Sprite(1454, 1434, 101, 106, 167f, -13.4f),
-        Sprite(1660, 1434, 101, 106, -1f, -13.4f),
-        Sprite(311, 1544, 101, 106, 169f, -13.4f),
-        Sprite(517, 1544, 101, 106, 317f, -13.4f),
-        Sprite(723, 1544, 101, 106, 154f, -13.4f),
-        Sprite(929, 1544, 101, 106, -1f, -13.4f),
-        Sprite(1341, 1544, 101, 106, 193f, -13.4f),
-        Sprite(1547, 1544, 101, 106, -1f, -13.4f),
-        Sprite(524, 1434, 102, 106, 204f, -13.25f),
-        Sprite(732, 1434, 102, 106, -1f, -13.25f),
+        Sprite(1666, 1434, 101, 106, 295f, -13.4f),
+        Sprite(1872, 1434, 101, 106, 167f, -13.4f),
+        Sprite(105, 1547, 101, 106, -1f, -13.4f),
+        Sprite(723, 1547, 101, 106, 169f, -13.4f),
+        Sprite(929, 1547, 101, 106, 317f, -13.4f),
+        Sprite(1135, 1547, 101, 106, 154f, -13.4f),
+        Sprite(1341, 1547, 101, 106, -1f, -13.4f),
+        Sprite(1753, 1547, 101, 106, 193f, -13.4f),
+        Sprite(2, 1655, 101, 106, -1f, -13.4f),
+        Sprite(942, 1434, 102, 106, 204f, -13.25f),
+        Sprite(1150, 1434, 102, 106, -1f, -13.25f),
     )
 
     /** The sheet's text, in reading order, at 24 (Headline 1). Its x is from the left of the picture, its y from the top of its first line. */
     val message = listOf(
-        Sprite(1606, 1312, 196, 111, 277.5f, 4.75f),
-        Sprite(108, 1179, 72, 129, 254f, 3.5f),
-        Sprite(1809, 1652, 190, 82, 200.25f, 5f),
-        Sprite(1267, 1652, 240, 89, 133.25f, 4.5f),
-        Sprite(1011, 1760, 119, 72, 98.75f, 13f),
-        Sprite(836, 1652, 261, 104, 27.5f, 5f),
-        Sprite(437, 1760, 188, 75, 231f, 44.5f),
-        Sprite(1509, 1652, 298, 83, 149.75f, 35.5f),
+        Sprite(2, 1434, 197, 111, 252f, 4.75f),
+        Sprite(108, 1179, 72, 129, 228.5f, 3.5f),
+        Sprite(1591, 1655, 189, 82, 175f, 5f),
+        Sprite(939, 1655, 182, 100, 124f, 5f),
+        Sprite(1456, 1312, 261, 115, 52.75f, 2.25f),
+        Sprite(236, 1763, 188, 75, 231f, 44.5f),
+        Sprite(1291, 1655, 298, 83, 149.75f, 35.5f),
         Sprite(1184, 1312, 270, 114, 76f, 33f),
     )
 
     /** Ad-Duha, verses 1 to 11, in reading order. */
     val words: List<Word> = listOf(
         Word(Sprite(1653, 879, 272, 144, 317.75f, -19.15f), 318.89f, 384.69f, 0),
-        Word(Sprite(836, 1434, 101, 106, 295f, -13.4f), 296f, 319.1f, 0, mark = 1),
+        Word(Sprite(1254, 1434, 101, 106, 295f, -13.4f), 296f, 319.1f, 0, mark = 1),
         Word(Sprite(1360, 236, 165, 166, 253f, -23.65f), 254.13f, 293.07f, 0),
         Word(Sprite(182, 1179, 88, 128, 232.75f, -15.4f), 233.88f, 253.71f, 0),
         Word(Sprite(1015, 1312, 167, 115, 190.5f, -10.4f), 191.58f, 231.02f, 0),
-        Word(Sprite(939, 1434, 101, 106, 167f, -13.4f), 168f, 191.1f, 0, mark = 2),
-        Word(Sprite(1199, 1652, 66, 90, 149.75f, -14.4f), 150.85f, 165.01f, 0),
+        Word(Sprite(1357, 1434, 101, 106, 167f, -13.4f), 168f, 191.1f, 0, mark = 2),
+        Word(Sprite(1223, 1655, 66, 90, 149.75f, -14.4f), 150.85f, 165.01f, 0),
         Word(Sprite(818, 1312, 195, 116, 101.75f, -15.9f), 102.81f, 149.46f, 0),
         Word(Sprite(1704, 1179, 141, 122, 68.25f, -18.65f), 69.4f, 102.48f, 0),
-        Word(Sprite(2, 1434, 101, 108, 46.5f, -13.9f), 47.68f, 70.6f, 0),
+        Word(Sprite(420, 1434, 101, 108, 46.5f, -13.9f), 47.68f, 70.6f, 0),
         Word(Sprite(1398, 879, 94, 145, 23.25f, -18.4f), 24.35f, 45.62f, 0),
-        Word(Sprite(1042, 1434, 101, 106, -1f, -13.4f), 0f, 23.1f, 0, mark = 3),
+        Word(Sprite(1460, 1434, 101, 106, -1f, -13.4f), 0f, 23.1f, 0, mark = 3),
         Word(Sprite(1607, 1035, 256, 132, 322f, -16.15f), 323.23f, 384.85f, 1),
-        Word(Sprite(1456, 1312, 148, 111, 286.5f, -12.15f), 287.67f, 322.38f, 1),
+        Word(Sprite(1719, 1312, 148, 111, 286.5f, -12.15f), 287.67f, 322.38f, 1),
         Word(Sprite(2, 1179, 104, 131, 263f, -19.9f), 264.17f, 287.77f, 1),
-        Word(Sprite(1099, 1652, 98, 94, 242.5f, -5.4f), 243.73f, 265.81f, 1),
+        Word(Sprite(1123, 1655, 98, 94, 242.5f, -5.4f), 243.73f, 265.81f, 1),
         Word(Sprite(1159, 236, 199, 168, 191.75f, -22.65f), 192.79f, 240.43f, 1),
-        Word(Sprite(1763, 1434, 101, 106, 169f, -13.4f), 170f, 193.1f, 1, mark = 4),
+        Word(Sprite(208, 1547, 101, 106, 169f, -13.4f), 170f, 193.1f, 1, mark = 4),
         Word(Sprite(599, 1035, 253, 138, 106.25f, -16.4f), 107.44f, 168.48f, 1),
         Word(Sprite(2, 1312, 298, 120, 36.75f, -12.9f), 37.88f, 110.14f, 1),
         Word(Sprite(422, 1179, 152, 127, -2.25f, -15.9f), -1.22f, 34.55f, 1),
         Word(Sprite(1847, 1179, 191, 121, 338.5f, -12.9f), 339.59f, 385.14f, 2),
-        Word(Sprite(1866, 1434, 101, 106, 317f, -13.4f), 318f, 341.1f, 2, mark = 5),
+        Word(Sprite(311, 1547, 101, 106, 317f, -13.4f), 318f, 341.1f, 2, mark = 5),
         Word(Sprite(1161, 408, 92, 157, 294.5f, -21.4f), 295.73f, 316.4f, 2),
         Word(Sprite(244, 1035, 178, 140, 255.25f, -14.4f), 256.27f, 298.58f, 2),
         Word(Sprite(1065, 1179, 149, 124, 218.75f, -11.9f), 219.92f, 254.81f, 2),
         Word(Sprite(854, 1035, 177, 137, 175.5f, -13.4f), 176.74f, 218.67f, 2),
-        Word(Sprite(2, 1544, 101, 106, 154f, -13.4f), 155f, 178.1f, 2, mark = 6),
-        Word(Sprite(1804, 1312, 217, 110, 102.5f, -11.15f), 103.53f, 155.64f, 2),
+        Word(Sprite(414, 1547, 101, 106, 154f, -13.4f), 155f, 178.1f, 2, mark = 6),
+        Word(Sprite(201, 1434, 217, 110, 102.5f, -11.15f), 103.53f, 155.64f, 2),
         Word(Sprite(1494, 879, 157, 144, 65.25f, -21.9f), 66.32f, 103.48f, 2),
         Word(Sprite(763, 1179, 181, 126, 24f, -12.65f), 25.01f, 68f, 2),
-        Word(Sprite(105, 1544, 101, 106, -1f, -13.4f), 0f, 23.1f, 2, mark = 7),
+        Word(Sprite(517, 1547, 101, 106, -1f, -13.4f), 0f, 23.1f, 2, mark = 7),
         Word(Sprite(302, 1312, 285, 117, 315.75f, -14.9f), 316.91f, 385.87f, 3),
         Word(Sprite(424, 1035, 173, 138, 270.5f, -16.4f), 271.55f, 312.69f, 3),
         Word(Sprite(1681, 236, 217, 164, 214.75f, -20.15f), 215.97f, 267.98f, 3),
-        Word(Sprite(1032, 1544, 101, 106, 193f, -13.4f), 194f, 217.1f, 3, mark = 8),
+        Word(Sprite(1444, 1547, 101, 106, 193f, -13.4f), 194f, 217.1f, 3, mark = 8),
         Word(Sprite(1216, 1179, 154, 125, 153.75f, -21.15f), 154.85f, 191.03f, 3),
         Word(Sprite(2, 1035, 240, 142, 94.5f, -19.15f), 95.57f, 153.4f, 3),
-        Word(Sprite(734, 1652, 100, 105, 71.5f, -16.4f), 72.73f, 95.4f, 3),
+        Word(Sprite(837, 1655, 100, 105, 71.5f, -16.4f), 72.73f, 95.4f, 3),
         Word(Sprite(1502, 1179, 200, 122, 21f, -14.65f), 22.01f, 69.93f, 3),
-        Word(Sprite(1135, 1544, 101, 106, -1f, -13.4f), 0f, 23.1f, 3, mark = 9),
+        Word(Sprite(1547, 1547, 101, 106, -1f, -13.4f), 0f, 23.1f, 3, mark = 9),
         Word(Sprite(1117, 879, 140, 153, 351.25f, -17.25f), 352.48f, 385.05f, 4),
         Word(Sprite(1033, 1035, 225, 135, 295.25f, -12.75f), 296.38f, 350.44f, 4),
-        Word(Sprite(105, 1434, 105, 106, 269.25f, -10.75f), 270.28f, 294.29f, 4),
+        Word(Sprite(523, 1434, 105, 106, 269.25f, -10.75f), 270.28f, 294.29f, 4),
         Word(Sprite(576, 1179, 185, 126, 220.75f, -10f), 221.94f, 265.79f, 4),
-        Word(Sprite(212, 1434, 102, 106, 204f, -13.25f), 205.2f, 228.3f, 4, mark = 10),
+        Word(Sprite(630, 1434, 102, 106, 204f, -13.25f), 205.2f, 228.3f, 4, mark = 10),
         Word(Sprite(1259, 879, 137, 150, 167.5f, -17.25f), 168.57f, 200.59f, 4),
         Word(Sprite(589, 1312, 227, 117, 112.75f, -7f), 113.78f, 168.4f, 4),
         Word(Sprite(272, 1179, 148, 126, 73.75f, -8f), 74.9f, 109.58f, 4),
         Word(Sprite(1260, 1035, 200, 134, 23.25f, -13.25f), 24.34f, 72.22f, 4),
-        Word(Sprite(316, 1434, 102, 106, -1f, -13.25f), 0.2f, 23.3f, 4, mark = 11),
+        Word(Sprite(734, 1434, 102, 106, -1f, -13.25f), 0.2f, 23.3f, 4, mark = 11),
     )
 }

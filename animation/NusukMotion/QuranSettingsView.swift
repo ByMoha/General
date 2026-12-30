@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shows what people can adjust in the Mushaf. Bilal opens it, with the sheet's text under him. Then
 /// Ad-Duha fills the picture, the settings open under it, and each choice changes the page: reading mode,
-/// colour, line height, ornament, word size. Bilal and the text come back at the end, and stay.
+/// colour, line height, ornament, word size. Bilal and the text come back at the end, rest, and it repeats.
 ///
 /// Storyboard: Figma 📜 Quran › section "Animation 02" (1772:26183), second row. In the "Check out new
 /// features" sheet (1757:54259) it takes the place of the gray rectangle and of the Bilal and text above
@@ -14,8 +14,9 @@ import SwiftUI
 /// are in one image, `QuranSettingsArt`; Bilal, the page, cards, slider and touches are drawn here. Arabic,
 /// light theme.
 ///
-/// It plays once. Change `restartID` to play it again. It moves by itself for longer than 5 s, so a tap on
-/// the picture pauses and resumes it (WCAG 2.2.2). With Reduce Motion it shows the last frame, still.
+/// It repeats for as long as it is on screen. Change `restartID` to start again from the first frame. It moves
+/// by itself for longer than 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2). With Reduce
+/// Motion it shows Bilal and the text, still.
 /// The touch points are not DL components (Proposed): they are drawn with DL colours.
 struct QuranSettingsView: View {
     var theme: NusukBrandTheme = .gold
@@ -28,14 +29,12 @@ struct QuranSettingsView: View {
     /// Time already played before the last pause, and when the current run began.
     @State private var banked: TimeInterval = 0
     @State private var resumedAt: Date?
-    /// True once it has played: the timeline stops asking for frames.
-    @State private var finished = false
     /// Paused by a tap on the picture.
     @State private var tapPaused = false
 
     /// The sheet's text. The picture shows it, so VoiceOver reads it here.
     private static let message: AttributedString = {
-        var text = AttributedString("تحكم في اللغة، المسافة بين الاسطر، حجم الكلمات، والألوان")
+        var text = AttributedString("تحكم في اللغة، تباعد الأسطر، حجم الكلمات، والألوان")
         text.languageIdentifier = "ar"
         return text
     }()
@@ -43,14 +42,14 @@ struct QuranSettingsView: View {
     var body: some View {
         // The artwork is light, so what is drawn around it uses the light palette in both modes.
         let colors = NusukColors.resolve(theme, dark: false)
-        let running = isPlaying && !tapPaused && !reduceMotion && !finished
+        let running = isPlaying && !tapPaused && !reduceMotion
         let still = reduceMotion
 
         return Color.clear
             .aspectRatio(Spec.canvas, contentMode: .fit)
             .overlay {
                 TimelineView(.animation(paused: !running)) { context in
-                    let time = still ? Spec.end : elapsed(at: context.date)
+                    let time = still ? Spec.end : Spec.moment(after: elapsed(at: context.date))
                     Canvas { canvas, size in
                         canvas.scaleBy(x: size.width / Spec.canvas.width, y: size.width / Spec.canvas.width)
                         Painter(colors: colors).draw(at: time, paused: tapPaused, in: canvas)
@@ -61,15 +60,13 @@ struct QuranSettingsView: View {
             .environment(\.layoutDirection, .leftToRight)
             .contentShape(Rectangle())
             .onTapGesture {
-                if !finished && !reduceMotion && isPlaying { tapPaused.toggle() }
+                if !reduceMotion && isPlaying { tapPaused.toggle() }
             }
             .accessibilityElement()
             .accessibilityLabel(Text(Self.message))
             .accessibilityAddTraits(.isStaticText)
-            .onAppear {
-                // Coming back to the screen after it finished plays it again.
-                if finished { restart() } else if running { resumedAt = .now }
-            }
+            // Coming back to the screen starts it again.
+            .onAppear(perform: restart)
             .onChange(of: running) { _, now in
                 if now {
                     resumedAt = .now
@@ -79,37 +76,16 @@ struct QuranSettingsView: View {
                 }
             }
             .onChange(of: restartID) { restart() }
-            .task(id: Run(isRunning: running, restartID: restartID)) {
-                if running { await finishWhenDone() }
-            }
     }
 
     private func elapsed(at date: Date) -> TimeInterval {
         banked + (resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0)
     }
 
-    private struct Run: Equatable {
-        var isRunning: Bool
-        var restartID: Int
-    }
-
     private func restart() {
         banked = 0
         tapPaused = false
         resumedAt = isPlaying && !reduceMotion ? .now : nil
-        finished = false
-    }
-
-    /// Waits out what is left to play. Cancelled when it is paused, restarted or leaves the screen.
-    private func finishWhenDone() async {
-        while !Task.isCancelled {
-            let left = Spec.end - elapsed(at: .now)
-            if left <= 0 {
-                finished = true
-                return
-            }
-            try? await Task.sleep(for: .seconds(left))
-        }
     }
 }
 
@@ -587,11 +563,19 @@ private enum Spec {
 
     // MARK: Timeline, in seconds
 
-    /// Bilal and the text come first, then the page, then Bilal and the text again, to stay.
+    /// Bilal and the text come first, then the page, then Bilal and the text again.
     static let pageIn = 3.7
     static let bilalBack = pageIn + pageOut + 0.2
-    /// He looks where he looks in the sheet. Nothing moves after this.
+    /// He looks where he looks in the sheet, and nothing moves for this long.
     static let end = bilalBack + 3.5
+    static let rest = 4.0
+    /// Then he looks up, and it goes round. The last scene is also the first, so he does not leave and come
+    /// back: it goes on from the moment in the first scene where the words are in and he looks up.
+    static let lap = end + rest + 0.5
+    static let again = 2.25
+    static func moment(after elapsed: Double) -> Double {
+        elapsed < lap ? elapsed : again + (elapsed - lap).truncatingRemainder(dividingBy: lap - again)
+    }
 
     // Bilal and the text, from the moment they come.
 
@@ -688,18 +672,20 @@ private enum Spec {
     private static let down = [Eye(x: 28.5, y: 66, rx: 7, ry: 7), Eye(x: 51.5, y: 66, rx: 7, ry: 7)]
 
     /// Where he looks: when he starts to turn, for how long, and where to. 0 is ahead, 1 is all the way to the
-    /// left or down, -1 all the way to the right. He follows the words from right to left, looks up, and at
-    /// the end rests as in the sheet.
+    /// left or down, -1 all the way to the right. He follows the words from right to left and looks up. The
+    /// last time he then looks left, as in the sheet, and up again when it goes round.
     private static let looks: [(at: Double, over: Double, side: Double, down: Double)] = [
         (0.5, 0.4, -0.8, 0.4), (0.9, 0.7, 0.8, 0.45), (1.7, 0.5, 0, 0),
     ]
-    private static let rest = (at: 2.85, over: 0.55, side: 1.0, down: 0.0)
+    private static let lastLooks: [(at: Double, over: Double, side: Double, down: Double)] = [
+        (2.85, 0.55, 1, 0), (end + rest - bilalBack, 0.5, 0, 0),
+    ]
     private static let blink = 2.4
 
     /// His eyes change from one face into the next in one smooth move, place and shape together. They blink once.
     static func eyes(_ t: Double, stays: Bool) -> [Eye] {
         var side = 0.0, toDown = 0.0, last = (side: 0.0, down: 0.0)
-        for look in looks + (stays ? [rest] : []) {
+        for look in looks + (stays ? lastLooks : []) {
             let turn = smooth(ramp(t, look.at, look.over))
             side += (look.side - last.side) * turn
             toDown += (look.down - last.down) * turn
@@ -865,131 +851,130 @@ private enum Art {
     static let tabBookmarks = Sprite(1372, 1179, 128, 123, at: 101.5, 140.25)
     static let tabIndex = Sprite(946, 1179, 117, 124, at: 160.75, 142.25)
     static let tabSearch = Sprite(1865, 1035, 98, 132, at: 221, 139.75)
-    static let tabNusuk = Sprite(627, 1760, 75, 73, at: 295.75, 146.5)
-    static let titleMode = Sprite(1132, 1760, 266, 71, at: 261.25, 73.5)
+    static let tabNusuk = Sprite(426, 1763, 75, 73, at: 295.75, 146.5)
+    static let titleMode = Sprite(810, 1763, 266, 71, at: 261.25, 73.5)
     static let modeTranslation = Sprite(609, 2, 364, 224, at: 51.25, 120.25)
     static let modeMushaf = Sprite(243, 2, 364, 226, at: 214.25, 120.25)
-    static let titleColour = Sprite(2, 1839, 273, 67, at: 259, 116.25)
-    static let colourPurple = Sprite(277, 1839, 168, 67, at: -37, 201.5)
+    static let titleColour = Sprite(1632, 1763, 273, 67, at: 259, 116.25)
+    static let colourPurple = Sprite(2, 1842, 168, 67, at: -37, 201.5)
     static let colourGrey = Sprite(2, 2, 119, 232, at: 48, 160.25)
     static let colourBlue = Sprite(975, 2, 118, 221, at: 127, 160.25)
     static let colourGreen = Sprite(1095, 2, 118, 221, at: 205.75, 160.25)
     static let colourGold = Sprite(123, 2, 118, 232, at: 284.5, 160.25)
-    static let titleLine = Sprite(1400, 1760, 281, 70, at: 257, 92.75)
-    static let titleSize = Sprite(704, 1760, 305, 72, at: 251.5, 52.75)
-    static let titleOrnament = Sprite(1683, 1760, 269, 69, at: 260.5, 106.75)
+    static let titleLine = Sprite(1078, 1763, 281, 70, at: 257, 92.75)
+    static let titleSize = Sprite(503, 1763, 305, 72, at: 251.5, 52.75)
+    static let titleOrnament = Sprite(1361, 1763, 269, 69, at: 260.5, 106.75)
     static let curvedGold = Sprite(2, 567, 1113, 154, at: 39.25, 151.5)
     static let curvedBlue = Sprite(2, 723, 1113, 154, at: 39.25, 151.5)
     static let curvedGreen = Sprite(2, 879, 1113, 154, at: 39.25, 151.5)
     static let toothedGreen = Sprite(2, 408, 1157, 157, at: 33.5, 151.5)
-    static let basmala = Sprite(2, 1652, 730, 106, at: 85.75, 203.5)
-    static let juz = Sprite(203, 1760, 232, 77, at: 258.5, 49.5)
-    static let surah = Sprite(2, 1760, 199, 77, at: 69, 49.5)
-    static let play = Sprite(1866, 1839, 40, 46, at: 38.25, 66)
-    static let more = Sprite(238, 1908, 14, 42, at: 105.75, 66.5)
-    static let english = Sprite(1085, 1839, 527, 51, at: 0, -9.25)
-    static let franco = Sprite(2, 1908, 234, 42, at: -1, -9.25)
+    static let basmala = Sprite(105, 1655, 730, 106, at: 85.75, 203.5)
+    static let juz = Sprite(2, 1763, 232, 77, at: 258.5, 49.5)
+    static let surah = Sprite(1782, 1655, 199, 77, at: 69, 49.5)
+    static let play = Sprite(1591, 1842, 40, 46, at: 38.25, 66)
+    static let more = Sprite(1869, 1842, 14, 42, at: 105.75, 66.5)
+    static let english = Sprite(810, 1842, 527, 51, at: 0, -9.25)
+    static let franco = Sprite(1633, 1842, 234, 42, at: -1, -9.25)
     static let rectangleGreen = Sprite(2, 236, 1155, 170, at: 34.25, 149.75)
-    static let buttonRectangle = Sprite(447, 1839, 179, 61, at: 47.25, 218.5)
-    static let buttonRectangleOn = Sprite(628, 1839, 179, 61, at: 47.25, 218.5)
-    static let buttonToothed = Sprite(1614, 1839, 124, 51, at: 162.75, 221)
-    static let buttonToothedOn = Sprite(1740, 1839, 124, 51, at: 162.75, 221)
-    static let buttonCurved = Sprite(809, 1839, 136, 59, at: 269.75, 219)
-    static let buttonCurvedOn = Sprite(947, 1839, 136, 59, at: 269.75, 219)
+    static let buttonRectangle = Sprite(172, 1842, 179, 61, at: 47.25, 218.5)
+    static let buttonRectangleOn = Sprite(353, 1842, 179, 61, at: 47.25, 218.5)
+    static let buttonToothed = Sprite(1339, 1842, 124, 51, at: 162.75, 221)
+    static let buttonToothedOn = Sprite(1465, 1842, 124, 51, at: 162.75, 221)
+    static let buttonCurved = Sprite(534, 1842, 136, 59, at: 269.75, 219)
+    static let buttonCurvedOn = Sprite(672, 1842, 136, 59, at: 269.75, 219)
     static let bilalGlow = Sprite(1527, 236, 152, 164, at: -9, -9)
     static let marksBlue: [Sprite] = [
-        Sprite(1145, 1434, 101, 106, at: 295, -13.4),
-        Sprite(1351, 1434, 101, 106, at: 167, -13.4),
-        Sprite(1557, 1434, 101, 106, at: -1, -13.4),
-        Sprite(208, 1544, 101, 106, at: 169, -13.4),
-        Sprite(414, 1544, 101, 106, at: 317, -13.4),
-        Sprite(620, 1544, 101, 106, at: 154, -13.4),
-        Sprite(826, 1544, 101, 106, at: -1, -13.4),
-        Sprite(1238, 1544, 101, 106, at: 193, -13.4),
-        Sprite(1444, 1544, 101, 106, at: -1, -13.4),
-        Sprite(420, 1434, 102, 106, at: 204, -13.25),
-        Sprite(628, 1434, 102, 106, at: -1, -13.25),
+        Sprite(1563, 1434, 101, 106, at: 295, -13.4),
+        Sprite(1769, 1434, 101, 106, at: 167, -13.4),
+        Sprite(2, 1547, 101, 106, at: -1, -13.4),
+        Sprite(620, 1547, 101, 106, at: 169, -13.4),
+        Sprite(826, 1547, 101, 106, at: 317, -13.4),
+        Sprite(1032, 1547, 101, 106, at: 154, -13.4),
+        Sprite(1238, 1547, 101, 106, at: -1, -13.4),
+        Sprite(1650, 1547, 101, 106, at: 193, -13.4),
+        Sprite(1856, 1547, 101, 106, at: -1, -13.4),
+        Sprite(838, 1434, 102, 106, at: 204, -13.25),
+        Sprite(1046, 1434, 102, 106, at: -1, -13.25),
     ]
     static let marksGreen: [Sprite] = [
-        Sprite(1248, 1434, 101, 106, at: 295, -13.4),
-        Sprite(1454, 1434, 101, 106, at: 167, -13.4),
-        Sprite(1660, 1434, 101, 106, at: -1, -13.4),
-        Sprite(311, 1544, 101, 106, at: 169, -13.4),
-        Sprite(517, 1544, 101, 106, at: 317, -13.4),
-        Sprite(723, 1544, 101, 106, at: 154, -13.4),
-        Sprite(929, 1544, 101, 106, at: -1, -13.4),
-        Sprite(1341, 1544, 101, 106, at: 193, -13.4),
-        Sprite(1547, 1544, 101, 106, at: -1, -13.4),
-        Sprite(524, 1434, 102, 106, at: 204, -13.25),
-        Sprite(732, 1434, 102, 106, at: -1, -13.25),
+        Sprite(1666, 1434, 101, 106, at: 295, -13.4),
+        Sprite(1872, 1434, 101, 106, at: 167, -13.4),
+        Sprite(105, 1547, 101, 106, at: -1, -13.4),
+        Sprite(723, 1547, 101, 106, at: 169, -13.4),
+        Sprite(929, 1547, 101, 106, at: 317, -13.4),
+        Sprite(1135, 1547, 101, 106, at: 154, -13.4),
+        Sprite(1341, 1547, 101, 106, at: -1, -13.4),
+        Sprite(1753, 1547, 101, 106, at: 193, -13.4),
+        Sprite(2, 1655, 101, 106, at: -1, -13.4),
+        Sprite(942, 1434, 102, 106, at: 204, -13.25),
+        Sprite(1150, 1434, 102, 106, at: -1, -13.25),
     ]
 
     /// The sheet's text, in reading order, at 24 (Headline 1). Its x is from the left of the picture, its y from the top of its first line.
     static let message: [Sprite] = [
-        Sprite(1606, 1312, 196, 111, at: 277.5, 4.75),
-        Sprite(108, 1179, 72, 129, at: 254, 3.5),
-        Sprite(1809, 1652, 190, 82, at: 200.25, 5),
-        Sprite(1267, 1652, 240, 89, at: 133.25, 4.5),
-        Sprite(1011, 1760, 119, 72, at: 98.75, 13),
-        Sprite(836, 1652, 261, 104, at: 27.5, 5),
-        Sprite(437, 1760, 188, 75, at: 231, 44.5),
-        Sprite(1509, 1652, 298, 83, at: 149.75, 35.5),
+        Sprite(2, 1434, 197, 111, at: 252, 4.75),
+        Sprite(108, 1179, 72, 129, at: 228.5, 3.5),
+        Sprite(1591, 1655, 189, 82, at: 175, 5),
+        Sprite(939, 1655, 182, 100, at: 124, 5),
+        Sprite(1456, 1312, 261, 115, at: 52.75, 2.25),
+        Sprite(236, 1763, 188, 75, at: 231, 44.5),
+        Sprite(1291, 1655, 298, 83, at: 149.75, 35.5),
         Sprite(1184, 1312, 270, 114, at: 76, 33),
     ]
 
     /// Ad-Duha, verses 1 to 11, in reading order.
     static let words: [Word] = [
         Word(Sprite(1653, 879, 272, 144, at: 317.75, -19.15), left: 318.89, right: 384.69, line: 0),
-        Word(Sprite(836, 1434, 101, 106, at: 295, -13.4), left: 296, right: 319.1, line: 0, mark: 1),
+        Word(Sprite(1254, 1434, 101, 106, at: 295, -13.4), left: 296, right: 319.1, line: 0, mark: 1),
         Word(Sprite(1360, 236, 165, 166, at: 253, -23.65), left: 254.13, right: 293.07, line: 0),
         Word(Sprite(182, 1179, 88, 128, at: 232.75, -15.4), left: 233.88, right: 253.71, line: 0),
         Word(Sprite(1015, 1312, 167, 115, at: 190.5, -10.4), left: 191.58, right: 231.02, line: 0),
-        Word(Sprite(939, 1434, 101, 106, at: 167, -13.4), left: 168, right: 191.1, line: 0, mark: 2),
-        Word(Sprite(1199, 1652, 66, 90, at: 149.75, -14.4), left: 150.85, right: 165.01, line: 0),
+        Word(Sprite(1357, 1434, 101, 106, at: 167, -13.4), left: 168, right: 191.1, line: 0, mark: 2),
+        Word(Sprite(1223, 1655, 66, 90, at: 149.75, -14.4), left: 150.85, right: 165.01, line: 0),
         Word(Sprite(818, 1312, 195, 116, at: 101.75, -15.9), left: 102.81, right: 149.46, line: 0),
         Word(Sprite(1704, 1179, 141, 122, at: 68.25, -18.65), left: 69.4, right: 102.48, line: 0),
-        Word(Sprite(2, 1434, 101, 108, at: 46.5, -13.9), left: 47.68, right: 70.6, line: 0),
+        Word(Sprite(420, 1434, 101, 108, at: 46.5, -13.9), left: 47.68, right: 70.6, line: 0),
         Word(Sprite(1398, 879, 94, 145, at: 23.25, -18.4), left: 24.35, right: 45.62, line: 0),
-        Word(Sprite(1042, 1434, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 0, mark: 3),
+        Word(Sprite(1460, 1434, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 0, mark: 3),
         Word(Sprite(1607, 1035, 256, 132, at: 322, -16.15), left: 323.23, right: 384.85, line: 1),
-        Word(Sprite(1456, 1312, 148, 111, at: 286.5, -12.15), left: 287.67, right: 322.38, line: 1),
+        Word(Sprite(1719, 1312, 148, 111, at: 286.5, -12.15), left: 287.67, right: 322.38, line: 1),
         Word(Sprite(2, 1179, 104, 131, at: 263, -19.9), left: 264.17, right: 287.77, line: 1),
-        Word(Sprite(1099, 1652, 98, 94, at: 242.5, -5.4), left: 243.73, right: 265.81, line: 1),
+        Word(Sprite(1123, 1655, 98, 94, at: 242.5, -5.4), left: 243.73, right: 265.81, line: 1),
         Word(Sprite(1159, 236, 199, 168, at: 191.75, -22.65), left: 192.79, right: 240.43, line: 1),
-        Word(Sprite(1763, 1434, 101, 106, at: 169, -13.4), left: 170, right: 193.1, line: 1, mark: 4),
+        Word(Sprite(208, 1547, 101, 106, at: 169, -13.4), left: 170, right: 193.1, line: 1, mark: 4),
         Word(Sprite(599, 1035, 253, 138, at: 106.25, -16.4), left: 107.44, right: 168.48, line: 1),
         Word(Sprite(2, 1312, 298, 120, at: 36.75, -12.9), left: 37.88, right: 110.14, line: 1),
         Word(Sprite(422, 1179, 152, 127, at: -2.25, -15.9), left: -1.22, right: 34.55, line: 1),
         Word(Sprite(1847, 1179, 191, 121, at: 338.5, -12.9), left: 339.59, right: 385.14, line: 2),
-        Word(Sprite(1866, 1434, 101, 106, at: 317, -13.4), left: 318, right: 341.1, line: 2, mark: 5),
+        Word(Sprite(311, 1547, 101, 106, at: 317, -13.4), left: 318, right: 341.1, line: 2, mark: 5),
         Word(Sprite(1161, 408, 92, 157, at: 294.5, -21.4), left: 295.73, right: 316.4, line: 2),
         Word(Sprite(244, 1035, 178, 140, at: 255.25, -14.4), left: 256.27, right: 298.58, line: 2),
         Word(Sprite(1065, 1179, 149, 124, at: 218.75, -11.9), left: 219.92, right: 254.81, line: 2),
         Word(Sprite(854, 1035, 177, 137, at: 175.5, -13.4), left: 176.74, right: 218.67, line: 2),
-        Word(Sprite(2, 1544, 101, 106, at: 154, -13.4), left: 155, right: 178.1, line: 2, mark: 6),
-        Word(Sprite(1804, 1312, 217, 110, at: 102.5, -11.15), left: 103.53, right: 155.64, line: 2),
+        Word(Sprite(414, 1547, 101, 106, at: 154, -13.4), left: 155, right: 178.1, line: 2, mark: 6),
+        Word(Sprite(201, 1434, 217, 110, at: 102.5, -11.15), left: 103.53, right: 155.64, line: 2),
         Word(Sprite(1494, 879, 157, 144, at: 65.25, -21.9), left: 66.32, right: 103.48, line: 2),
         Word(Sprite(763, 1179, 181, 126, at: 24, -12.65), left: 25.01, right: 68, line: 2),
-        Word(Sprite(105, 1544, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 2, mark: 7),
+        Word(Sprite(517, 1547, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 2, mark: 7),
         Word(Sprite(302, 1312, 285, 117, at: 315.75, -14.9), left: 316.91, right: 385.87, line: 3),
         Word(Sprite(424, 1035, 173, 138, at: 270.5, -16.4), left: 271.55, right: 312.69, line: 3),
         Word(Sprite(1681, 236, 217, 164, at: 214.75, -20.15), left: 215.97, right: 267.98, line: 3),
-        Word(Sprite(1032, 1544, 101, 106, at: 193, -13.4), left: 194, right: 217.1, line: 3, mark: 8),
+        Word(Sprite(1444, 1547, 101, 106, at: 193, -13.4), left: 194, right: 217.1, line: 3, mark: 8),
         Word(Sprite(1216, 1179, 154, 125, at: 153.75, -21.15), left: 154.85, right: 191.03, line: 3),
         Word(Sprite(2, 1035, 240, 142, at: 94.5, -19.15), left: 95.57, right: 153.4, line: 3),
-        Word(Sprite(734, 1652, 100, 105, at: 71.5, -16.4), left: 72.73, right: 95.4, line: 3),
+        Word(Sprite(837, 1655, 100, 105, at: 71.5, -16.4), left: 72.73, right: 95.4, line: 3),
         Word(Sprite(1502, 1179, 200, 122, at: 21, -14.65), left: 22.01, right: 69.93, line: 3),
-        Word(Sprite(1135, 1544, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 3, mark: 9),
+        Word(Sprite(1547, 1547, 101, 106, at: -1, -13.4), left: 0, right: 23.1, line: 3, mark: 9),
         Word(Sprite(1117, 879, 140, 153, at: 351.25, -17.25), left: 352.48, right: 385.05, line: 4),
         Word(Sprite(1033, 1035, 225, 135, at: 295.25, -12.75), left: 296.38, right: 350.44, line: 4),
-        Word(Sprite(105, 1434, 105, 106, at: 269.25, -10.75), left: 270.28, right: 294.29, line: 4),
+        Word(Sprite(523, 1434, 105, 106, at: 269.25, -10.75), left: 270.28, right: 294.29, line: 4),
         Word(Sprite(576, 1179, 185, 126, at: 220.75, -10), left: 221.94, right: 265.79, line: 4),
-        Word(Sprite(212, 1434, 102, 106, at: 204, -13.25), left: 205.2, right: 228.3, line: 4, mark: 10),
+        Word(Sprite(630, 1434, 102, 106, at: 204, -13.25), left: 205.2, right: 228.3, line: 4, mark: 10),
         Word(Sprite(1259, 879, 137, 150, at: 167.5, -17.25), left: 168.57, right: 200.59, line: 4),
         Word(Sprite(589, 1312, 227, 117, at: 112.75, -7), left: 113.78, right: 168.4, line: 4),
         Word(Sprite(272, 1179, 148, 126, at: 73.75, -8), left: 74.9, right: 109.58, line: 4),
         Word(Sprite(1260, 1035, 200, 134, at: 23.25, -13.25), left: 24.34, right: 72.22, line: 4),
-        Word(Sprite(316, 1434, 102, 106, at: -1, -13.25), left: 0.2, right: 23.3, line: 4, mark: 11),
+        Word(Sprite(734, 1434, 102, 106, at: -1, -13.25), left: 0.2, right: 23.3, line: 4, mark: 11),
     ]
 }
 

@@ -11,11 +11,11 @@ they open إعدادات المصحف. (Purpose is our reading; not stated by th
 Storyboard: Figma section "Animation 02" (1772:26183), second row. The first version showed each
 setting on its own card; the requester asked for the settings to be applied on a real view.
 
-Bilal opens it, with the sheet's own text under him: "تحكم في اللغة، المسافة بين الاسطر، حجم الكلمات، والألوان".
+Bilal opens it, with the sheet's text under him: "تحكم في اللغة، تباعد الأسطر، حجم الكلمات، والألوان".
 Then one Mushaf page (Ad-Duha). While reading it is whole, 330 × 404, with its top line and the tab bar over
 it. When the settings open it gets shorter, and keeps that one size, 330 × 262, for every setting. Each
-choice changes the page, and the page keeps it, except word size. Then Bilal and the text come back, and
-stay. 28.3 s, played once, transparent background, no phone frame.
+choice changes the page, and the page keeps it, except word size. Then Bilal and the text come back, rest
+for 4 s, and it repeats. 28.3 s to the rest, transparent background, no phone frame.
 
 **Size: 354 × 406**, 86 taller than the gray rectangle. The requester allowed a taller page for more
 space between the surah name, the basmala, the first line and the edges. The sheet's own Bilal and text
@@ -31,7 +31,9 @@ come out, since the picture shows them, so the sheet ends about 43 shorter than 
 | 6 | Ornament | 15.9–19.3 | مقوّس → مسنن → مستطيل on the page's own surah header |
 | 7 | Word size | 19.6–23.0 | Two fingers move apart, then back together; words grow, then return to their normal size |
 | 8 | Reading again | 23.1–24.8 | The settings close; the whole page is back, at the normal word size |
-| 9 | Bilal and the text again | 24.8–28.3 | As at the start, then he looks left as in the sheet. This is the last frame |
+| 9 | Bilal and the text again | 24.8–28.3 | As at the start, then he looks left as in the sheet |
+| 10 | Rest | 28.3–32.3 | Nothing moves |
+| 11 | Round again | from 32.3 | He looks up, blinks and leaves, and the page opens. The last scene is also the first, so he does not leave and come back. A round takes 30.55 s |
 
 Nobody taps المصحف again: the Mushaf comes back by itself as the colour setting opens.
 Word size has no Figma frame. It follows the requester's screen recording of the Quran view.
@@ -44,13 +46,14 @@ Green ornament artwork is the Figma gold artwork recoloured with the Mushaf's gr
   artwork (Ad-Duha, 1629:85668 and 1797:29052). A word stays whole; verse marks stay after their verse.
 - A line shows whole or not at all: no word is cut at the edge of the page.
 - The first line stays where it is when the line height changes.
-- Plays once and stays on Bilal and the text (requester). No replay button (requester).
+- Repeats after a rest on Bilal and the text (requester; 4 s is our reading of "for a bit"). No replay
+  button (requester).
 - Bilal is never in one frame with the Quran text. He has one face, the neutral one.
 - The setting titles are centred under the page (requester).
 - A touch shows where it lands: a ring leaves it, and a trail follows it while it drags. It is not a DL
   component (Proposed); its colours are DL tokens.
 - It runs past 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2).
-- Reduce Motion: the last frame, still.
+- Reduce Motion: Bilal and the text, still.
 - DL motion tokens: 100 ms select, 250 ms component change, 400 ms scene change.
 - The Mushaf is gone before its translation shows, so nothing shows through the Quran text.
 - Arabic, light theme only. Screen readers read the sheet's text on the picture.
@@ -62,12 +65,17 @@ Makkah form from the DL (72465:50), 80 × 92, with these changes the requester a
   The eyes are white, without a glow around them.
 - **Eyes.** Faces from the DL set `_Eyes` (72465:56): ahead, left, right, down. One face changes into the
   next in 400 to 700 ms, place and shape together, on the smoothstep curve the DL's own eyes use.
-- **Text.** 24 / 30.72 (Headline 1), 18 in the sheet, in two lines, 40 under him (22 in the sheet). Arabic
-  commas from the same font; the sheet has Latin ones. "الاسطر" is as in the sheet; the usual spelling
-  is "الأسطر".
+- **Text.** 24 / 30.72 (Headline 1), 18 in the sheet, in two lines, 40 under him (22 in the sheet), set in
+  the DL's IBM Plex Sans Arabic Regular. Arabic commas; the sheet has Latin ones. "تباعد الأسطر" (line
+  spacing) in place of the sheet's "المسافة بين الاسطر" (requester).
 
 The DL's companion rules keep Bilal's motion off spiritual screens. He opens and closes this picture at
 the requester's wish, so this needs the DL team's word.
+
+## Video
+`animation/Exports/quran-settings.mp4` plays from the first frame to the end of the rest.
+`quran-settings-loop.mp4` is one round, and repeats without a cut in players that loop. Both are
+1416 × 1624 (4×), 60 fps, on white, drawn by the view's own code.
 
 ## Approaches
 1. **Native timeline over Figma artwork (chosen).** Cards, slider and touches drawn in code;
