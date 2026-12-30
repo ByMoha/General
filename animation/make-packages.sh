@@ -54,4 +54,18 @@ If the screens change in Figma, export them again; nothing in the code needs to 
 unless the verse, the chip or the close button moved (see the Spec at the bottom of each file).
 TXT
 (cd "$WORK" && rm -f "$OUT/Bookmark-animation.zip" && zip -qr "$OUT/Bookmark-animation.zip" Bookmark-animation -x '*.DS_Store')
+# The Quran settings animation has one PNG with all its artwork.
+package Quran-settings QuranSettingsView.swift QuranSettings.kt 'QuranSettings*' ''
+mkdir -p "$WORK/Quran-settings-animation/android/drawable-nodpi"
+cp "$AND"/res/drawable-nodpi/quran_settings_art.png "$WORK/Quran-settings-animation/android/drawable-nodpi/"
+rmdir "$WORK/Quran-settings-animation/android/drawable"
+cat >> "$WORK/Quran-settings-animation/README.md" <<TXT
+
+Quran settings: the picture is made for the 354 x 320 space in the "Check out new features" sheet.
+All the artwork is one PNG, cut from the Figma vectors (light theme, Arabic). The rectangles at the bottom
+of each code file say where each piece is, so the PNG and the code go together.
+On Android put android/drawable-nodpi/*.png in res/drawable-nodpi.
+The Quran words are whole pieces of the Mushaf artwork: do not replace them with typed text.
+TXT
+(cd "$WORK" && rm -f "$OUT/Quran-settings-animation.zip" && zip -qr "$OUT/Quran-settings-animation.zip" Quran-settings-animation -x '*.DS_Store')
 ls -l "$OUT"

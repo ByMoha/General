@@ -30,6 +30,7 @@ enum CatalogItem: String, CaseIterable, Identifiable {
     case kaaba
     case signature
     case bookmark
+    case quranSettings
 
     var id: String { rawValue }
 
@@ -38,12 +39,13 @@ enum CatalogItem: String, CaseIterable, Identifiable {
         case .kaaba: "Kaaba"
         case .signature: "Signature"
         case .bookmark: "Bookmark"
+        case .quranSettings: "Quran settings"
         }
     }
 
     /// The zip built by `make-packages.sh`. Run the script again after changing an animation.
     var codePackage: URL? {
-        Bundle.main.url(forResource: "\(title)-animation", withExtension: "zip")
+        Bundle.main.url(forResource: "\(title.replacingOccurrences(of: " ", with: "-"))-animation", withExtension: "zip")
     }
 
     var summary: String {
@@ -51,6 +53,7 @@ enum CatalogItem: String, CaseIterable, Identifiable {
         case .kaaba: "Rings of names turning around the Kaaba"
         case .signature: "A signature that writes itself, to show where to sign"
         case .bookmark: "How to bookmark a verse: long press, then pick a type"
+        case .quranSettings: "What can be adjusted in the Mushaf, one setting at a time"
         }
     }
 }
@@ -81,6 +84,10 @@ struct AnimationReviewScreen: View {
                 // The size of the phone in the empty state it is made for.
                 BookmarkHintView(isPlaying: isPlaying, restartID: restartID, replayLabel: "Replay")
                     .frame(width: 235)
+            case .quranSettings:
+                // The size of the picture in the "Check out new features" sheet.
+                QuranSettingsView(isPlaying: isPlaying, restartID: restartID, replayLabel: "Replay")
+                    .frame(width: 354)
             }
         }
         .navigationTitle(item.title)

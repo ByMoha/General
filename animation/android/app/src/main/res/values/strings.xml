@@ -12,4 +12,6 @@
     <string name="signature_summary">A signature that writes itself, to show where to sign</string>
     <string name="bookmark_title">Bookmark</string>
     <string name="bookmark_summary">How to bookmark a verse: long press, then pick a type</string>
+    <string name="quran_settings_title">Quran settings</string>
+    <string name="quran_settings_summary">What can be adjusted in the Mushaf, one setting at a time</string>
 </resources>

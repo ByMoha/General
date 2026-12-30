@@ -56,6 +56,7 @@ enum class CatalogItem(@StringRes val title: Int, @StringRes val summary: Int) {
     Kaaba(R.string.kaaba_title, R.string.kaaba_summary),
     Signature(R.string.signature_title, R.string.signature_summary),
     Bookmark(R.string.bookmark_title, R.string.bookmark_summary),
+    QuranSettings(R.string.quran_settings_title, R.string.quran_settings_summary),
 }
 
 /** The animations catalogue, and the review screen of the animation that is open. */
@@ -169,6 +170,15 @@ fun ReviewScreen(item: CatalogItem, onBack: () -> Unit) {
                     // The size of the phone in the empty state it is made for.
                     BookmarkHint(
                         modifier = Modifier.width(235.dp),
+                        isPlaying = isPlaying,
+                        restartKey = restartKey,
+                        replayLabel = stringResource(R.string.replay),
+                        dark = dark,
+                    )
+                CatalogItem.QuranSettings ->
+                    // The size of the picture in the "Check out new features" sheet.
+                    QuranSettings(
+                        modifier = Modifier.width(354.dp),
                         isPlaying = isPlaying,
                         restartKey = restartKey,
                         replayLabel = stringResource(R.string.replay),

@@ -13,15 +13,15 @@ on a transparent background, no phone frame.
 
 | # | Scene | About | Motion |
 |---|---|---|---|
-| 1 | Tab bar | 1.5 s | A touch point taps الإعدادات |
-| 2 | Reading mode | 2 s | Selection moves المصحف → الترجمة, then the language field appears |
-| 3 | Mushaf colour | 2 s | Selection steps ذهبي → أخضر → أزرق |
-| 4 | Line height | 2 s | The slider moves up a step at a time; the two verse lines spread |
-| 5 | Word size | 2.5 s | Two fingers pinch out: words grow and rewrap onto new lines |
-| 6 | Ornament | 2 s | مقوّس → مسنن, and the surah header changes with it |
+| 1 | Tab bar | 1.6 s | A touch point taps الإعدادات |
+| 2 | Reading mode | 2.6 s | Selection moves المصحف → الترجمة, then the language field appears |
+| 3 | Mushaf colour | 2.7 s | Selection steps ذهبي → أخضر → أزرق |
+| 4 | Line height | 2.8 s | The slider moves up a step at a time; the two verse lines spread |
+| 5 | Word size | 3.3 s | Two fingers pinch out: words grow and rewrap onto new lines |
+| 6 | Ornament | 1.9 s | مقوّس → مسنن, and the surah header changes with it |
 
 Scene 5 has no Figma frame. It follows the requester's screen recording of the Quran view:
-size steps up, and at each step words rewrap at the line's edge, reading order kept.
+at each step the lines rewrap at once and the page grows into the new size, reading order kept.
 
 ## Rules
 - **Quran text is never typed or redrawn.** Lines and words are cut from the Figma Mushaf
@@ -30,6 +30,7 @@ size steps up, and at each step words rewrap at the line's edge, reading order k
 - It runs past 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2).
 - Reduce Motion: one still frame, no replay.
 - DL motion tokens: 100 ms select, 250 ms component change, 400 ms scene change.
+- One scene is gone before the next arrives, so nothing shows through the Quran text.
 - Arabic, light theme only. Hidden from screen readers: the sheet's headline carries the meaning.
 
 ## Approaches
