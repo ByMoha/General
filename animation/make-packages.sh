@@ -61,7 +61,9 @@ cp "$AND"/res/drawable-nodpi/quran_settings_art.png "$WORK/Quran-settings-animat
 rmdir "$WORK/Quran-settings-animation/android/drawable"
 cat >> "$WORK/Quran-settings-animation/README.md" <<TXT
 
-Quran settings: the picture is 354 x 406. It replaces the 354 x 320 space in the "Check out new features" sheet, which grows by 86.
+Quran settings: the picture is 354 x 406. In the "Check out new features" sheet it replaces the 354 x 320 space, and the
+Bilal and text above it: take those two out of the sheet, or they show twice.
+It plays once, and stays on Bilal and the text.
 All the artwork is one PNG, cut from the Figma vectors (light theme, Arabic). The rectangles at the bottom
 of each code file say where each piece is, so the PNG and the code go together.
 On Android put android/drawable-nodpi/*.png in res/drawable-nodpi.
