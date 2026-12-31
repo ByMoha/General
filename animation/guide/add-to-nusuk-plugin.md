@@ -153,35 +153,9 @@ If DL-59 is taken, use the next free number everywhere.
  an animation that shows a feature in a sheet or an empty state;
 ~~~
 
-## 4 · The entry for `UNRELEASED.md`
+## 4 · The learnings
 
-Reasons marked *inferred* were not given with the correction: confirm them with the answers to 1.
-
-~~~text
-## 31 December 2026, 17:30 (+03:00) · App animations chat (General repo) · Learnings
-
-### Learnings
-
-All from the app animations chat, on the DL Advisor's account. The page: https://github.com/ByMoha/General/blob/main/animation/guide/feature-animation.md
-
-- Show a feature on one real app screen, never on separate cards; decide the details yourself and say them. Why (inferred): people should see what they will get. (App animations chat, 30 December 2026)
-- An animation has one size from start to end, and its screen one size for all settings; when one needs room, all of them get it. Why (inferred): a size that changes reads as a jump. (App animations chat, 30 December 2026)
-- Three options or fewer are all shown, and no step only goes back. Why (inferred): every second shows something new. (App animations chat, 30 December 2026)
-- What a step is not about keeps its place and its size. Why (inferred): then the one change is easy to see. (App animations chat, 30 December 2026)
-- The largest change comes last, and the same touch brings it back to normal. Why (inferred): it would disturb every step after it. (App animations chat, 30 December 2026)
-- Draw what nobody can see, such as a band in the space between two lines while it grows. Why: to highlight the space. (App animations chat, 30 December 2026)
-- No Replay button on an animation, ever: it rests on the last scene, then repeats, and a tap pauses it. Why (inferred): it is a picture, not a player. (App animations chat, 30 and 31 December 2026)
-- Every touch is drawn and easy to see: a ring on a tap, a trail on a drag. Why: so that people see where to tap or drag. (App animations chat, 30 and 31 December 2026)
-- A shape changes into the next smoothly, place and form together; it is never swapped. Bilal's eyes first. Why (inferred): a swap looks like a fault. (App animations chat, 30 December 2026)
-- Bilal's eyes always show: light that hides them moves away. Why (inferred): without eyes he has no face. (App animations chat, 30 December 2026)
-- In a sheet that shows Bilal, he and the sheet's line open the animation and close it. Why (inferred): the line says what the animation shows. (App animations chat, 30 December 2026)
-- Arabic lists take the Arabic comma «،», never the Latin one and never «٬». Why: Arabic words take Arabic separators. (App animations chat, 30 December 2026)
-- A setting has the shortest name that is clear, centred under the screen: «تباعد الأسطر». Why (inferred): it is read in a second. (App animations chat, 30 December 2026)
-- A translation shows Arabic, Franco and English together; one verse is enough. Why: there is little space. (App animations chat, 30 December 2026)
-- A finished animation comes with its videos: once, repeating, and in its place; the sheet is as high as the picture needs. (App animations chat, 30 December 2026)
-- Change only what was asked; "as it was before" means exactly as it was. (App animations chat, 30 December 2026)
-- A correction to one animation goes to every animation that has the same thing. Why: Replay and the faint touches had to be asked for a second time, on the second animation. (App animations chat, 31 December 2026)
-~~~
+They are already on the design system page, so do not add them again: `project/UNRELEASED.md`, the entry of 31 December 2026, 19:11, from the app animations chat. It has 17 rules. Reasons marked *inferred* were not given with the correction: confirm them with the answers to 1.
 
 ## 5 · Checks to add
 
@@ -196,7 +170,6 @@ All from the app animations chat, on the DL Advisor's account. The page: https:/
 - The line under Bilal is part of the picture, so it does not grow with the phone's text size (M10 asks for 200%). A screen reader reads it.
 - The Android versions have not been built or run yet.
 - The blue, green and purple of the Mushaf themes, and their papers, have no tokens.
-- In dark mode the line under Bilal and the names of the settings stay dark, so they cannot be read on a dark sheet. The page asks for the sheet's text colour; the Quran settings animation does not do it yet.
 - The animations exist in Arabic only.
 
 ## 7 · Left out on purpose

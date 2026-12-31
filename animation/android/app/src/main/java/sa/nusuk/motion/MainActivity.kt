@@ -177,6 +177,7 @@ fun ReviewScreen(item: CatalogItem, onBack: () -> Unit) {
                     // The size of the picture in the "Check out new features" sheet.
                     QuranSettings(
                         modifier = Modifier.width(354.dp),
+                        dark = dark,
                         isPlaying = isPlaying,
                         restartKey = restartKey,
                     )

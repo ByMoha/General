@@ -11,8 +11,10 @@ import SwiftUI
 ///
 /// The Quran text is never typed or redrawn: whole words are cut from the Figma Mushaf artwork
 /// (Ad-Duha, 1629:85668 and 1797:29052) and only moved and scaled. Words, labels, headers and Bilal's glow
-/// are in one image, `QuranSettingsArt`; Bilal, the page, cards, slider and touches are drawn here. Arabic,
-/// light theme.
+/// are in one image, `QuranSettingsArt`; Bilal, the page, cards, slider and touches are drawn here. Arabic.
+///
+/// The page and its cards are light in both modes. What lies on the sheet itself follows dark mode: the words
+/// take the sheet's text colour, and a thin light line keeps the shape of what is dark on it.
 ///
 /// It repeats for as long as it is on screen. Change `restartID` to start again from the first frame. It moves
 /// by itself for longer than 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2). With Reduce
@@ -26,6 +28,7 @@ struct QuranSettingsView: View {
     var restartID: Int = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     /// Time already played before the last pause, and when the current run began.
     @State private var banked: TimeInterval = 0
     @State private var resumedAt: Date?
@@ -42,6 +45,7 @@ struct QuranSettingsView: View {
     var body: some View {
         // The artwork is light, so what is drawn around it uses the light palette in both modes.
         let colors = NusukColors.resolve(theme, dark: false)
+        let onDark = colorScheme == .dark ? NusukColors.resolve(theme, dark: true).text.heading : nil
         let running = isPlaying && !tapPaused && !reduceMotion
         let still = reduceMotion
 
@@ -52,7 +56,7 @@ struct QuranSettingsView: View {
                     let time = still ? Spec.end : Spec.moment(after: elapsed(at: context.date))
                     Canvas { canvas, size in
                         canvas.scaleBy(x: size.width / Spec.canvas.width, y: size.width / Spec.canvas.width)
-                        Painter(colors: colors).draw(at: time, paused: tapPaused, in: canvas)
+                        Painter(colors: colors, onDark: onDark).draw(at: time, paused: tapPaused, in: canvas)
                     }
                 }
             }
@@ -94,6 +98,9 @@ struct QuranSettingsView: View {
 /// Draws one moment of the animation, in the 354-wide units of the Figma frames.
 private struct Painter {
     let colors: NusukColors
+    /// The sheet's text colour when the sheet is dark, for what lies on the sheet itself. Nil on a light sheet,
+    /// where the artwork is right as it is.
+    let onDark: Color?
 
     /// Bilal and the text, the page, then Bilal and the text again. He is never in one frame with the
     /// Quran text.
@@ -123,7 +130,7 @@ private struct Painter {
 
             for (n, word) in Art.message.enumerated() {
                 let arrive = Spec.easeOut(Spec.ramp(t, Spec.wordsIn + Spec.wordStep * Double(n), 0.25))
-                draw(word, dy: Spec.messageTop + 8 * (1 - arrive), opacity: arrive, layer)
+                draw(word, dy: Spec.messageTop + 8 * (1 - arrive), opacity: arrive, tint: onDark, layer)
             }
         }
     }
@@ -339,7 +346,7 @@ private struct Painter {
 
     /// The name of a setting, centred under the page.
     private func title(_ sprite: Sprite, dy: CGFloat, _ c: GraphicsContext) {
-        draw(sprite, dx: Spec.canvas.width / 2 - sprite.x - sprite.width / 2, dy: dy, c)
+        draw(sprite, dx: Spec.canvas.width / 2 - sprite.x - sprite.width / 2, dy: dy, tint: onDark, c)
     }
 
     private func modeControls(_ t: Double, _ c: GraphicsContext) {
@@ -411,6 +418,7 @@ private struct Painter {
             let shape = Path(roundedRect: CGRect(x: x, y: 312, width: 102, height: 31), cornerRadius: 15.5)
             c.fill(shape, with: .color(colors.surface.ivory02))
             c.fill(shape, with: .color(colors.button.primarySurface.opacity(on)))
+            edge(shape, opacity: on, c)
             draw(label, dy: 102.4, opacity: 1 - on, c)
             draw(labelOn, dy: 102.4, opacity: on, c)
         }
@@ -460,12 +468,17 @@ private struct Painter {
         }
     }
 
-    /// A piece where Figma has it, moved by `dx` and `dy`.
-    private func draw(_ sprite: Sprite, dx: CGFloat = 0, dy: CGFloat = 0, opacity: Double = 1, _ c: GraphicsContext) {
+    /// A piece where Figma has it, moved by `dx` and `dy`. With a `tint`, its shape in that one colour.
+    private func draw(_ sprite: Sprite, dx: CGFloat = 0, dy: CGFloat = 0, opacity: Double = 1, tint: Color? = nil,
+                      _ c: GraphicsContext) {
         guard opacity > 0 else { return }
         var c = c
         c.opacity *= opacity
-        c.draw(Art.image(sprite), in: CGRect(x: sprite.x + dx, y: sprite.y + dy, width: sprite.width, height: sprite.height))
+        let box = CGRect(x: sprite.x + dx, y: sprite.y + dy, width: sprite.width, height: sprite.height)
+        guard let tint else { return c.draw(Art.image(sprite), in: box) }
+        var shape = c.resolve(Art.image(sprite).renderingMode(.template))
+        shape.shading = .color(tint)
+        c.draw(shape, in: box)
     }
 
     /// A word of the Mushaf with its left edge at `left` and its line's centre at `centre`.
@@ -486,11 +499,12 @@ private struct Painter {
         let r = Spec.touchDiameter / 2 * touch.scale
 
         if touch.pulse > 0, touch.pulse < 1 {
-            let ring = circle(touch.landed, 17 + 19 * Spec.easeOut(touch.pulse))
+            let radius = 17 + 19 * Spec.easeOut(touch.pulse), ring = circle(touch.landed, radius)
             var fading = c
             fading.opacity *= 1 - touch.pulse
             fading.fill(ring, with: .color(ink.opacity(NusukOpacity.focus)))
             fading.stroke(ring, with: .color(ink.opacity(NusukOpacity.medium)), lineWidth: NusukBorder.thick)
+            edge(circle(touch.landed, radius - NusukBorder.thick), width: NusukBorder.thick, fading)
         }
 
         var c = c
@@ -513,11 +527,18 @@ private struct Painter {
                  lineWidth: NusukBorder.thick)
     }
 
+    /// A light line that keeps the shape of something dark on a dark sheet. On a light sheet there is none.
+    private func edge(_ shape: Path, width: CGFloat = Spec.hairline, opacity: Double = 1, _ c: GraphicsContext) {
+        guard let onDark else { return }
+        c.stroke(shape, with: .color(onDark.opacity(NusukOpacity.medium * opacity)), lineWidth: width)
+    }
+
     /// Says that a tap will play it again.
     private func pausedBadge(_ c: GraphicsContext) {
         let centre = CGPoint(x: Spec.canvas.width / 2, y: Spec.canvas.height / 2)
-        c.fill(Path(ellipseIn: CGRect(x: centre.x - 24, y: centre.y - 24, width: 48, height: 48)),
-               with: .color(colors.surface.ink10.opacity(NusukOpacity.strong)))
+        let circle = Path(ellipseIn: CGRect(x: centre.x - 24, y: centre.y - 24, width: 48, height: 48))
+        c.fill(circle, with: .color(colors.surface.ink10.opacity(NusukOpacity.strong)))
+        edge(circle, c)
         c.fill(Path { p in
             p.move(to: CGPoint(x: centre.x - 6, y: centre.y - 9))
             p.addLine(to: CGPoint(x: centre.x + 10, y: centre.y))

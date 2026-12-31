@@ -53,7 +53,7 @@ For feature animations only. Everywhere else the rule on the left stands.
 - ● **The name of a setting** stands in the centre, under the screen. A gesture has no name: the finger shows it.
 - **In a sheet, no phone.** The screen's content fills the width: the Mushaf page is 330 of the 354.
 - **In an empty state, the phone is part of the design.** Around a 402-wide screen with corners of 54 it has an edge of 17.5 in `text-heading`, and the outer 3 of that edge are `surface-04-mist`: 437 in all. Show as much of the screen as the gesture and its result need (the top 438 in the Bookmark), and let the last 14% fade out.
-- The background is clear, so it sits on any sheet. The screen in it is light and Arabic in both modes, also the controls and touches drawn over it, and it never mirrors. What stands on the sheet itself, the line under Bilal and the name of a setting, takes the sheet's text colour in dark mode.
+- The background is clear, so it sits on any sheet. The screen in it is light and Arabic in both modes, also the controls and touches drawn over it, and it never mirrors. What stands on the sheet itself follows dark mode: the line under Bilal and the name of a setting take the sheet's text colour. What is dark (the chosen button, the ring of a touch, the pause sign) keeps its colour and gets a thin edge in that text colour at 50%.
 
 ## One setting, second by second
 
@@ -130,7 +130,7 @@ For feature animations only. Everywhere else the rule on the left stands.
 - A tap anywhere on the picture pauses it, and the next tap goes on from there. While it is paused, a play sign stands in the middle: `surface-01-white`, on a circle of 40 to 48 in `surface-10-ink` at 90%.
 - Reduce Motion (Remove animations on Android): one still picture, the last scene without a finger. A tap does nothing.
 - When only the picture shows the line, a screen reader reads the line there. When the words stand beside it, the picture is hidden from the screen reader.
-- **Not solved in the two examples:** people who use a switch or a keyboard cannot pause it; the line in the picture does not grow with the phone's text size; and in dark mode the line and the names of settings stay dark, so they cannot be read on a dark sheet. Solve all three in a new one, or say in the hand-over that they are open.
+- **Not solved in the two examples:** people who use a switch or a keyboard cannot pause it, and the line in the picture does not grow with the phone's text size. Solve both in a new one, or say in the hand-over that they are open.
 
 ## How the work goes
 
@@ -159,7 +159,7 @@ Make stills of the first frame, the moment each touch lands, the end of each ste
 - [ ] It rests 4 to 5 s and goes round without a cut. No Replay anywhere. A tap pauses and resumes it.
 - [ ] Bilal's eyes show in every still, and he is never in one frame with the screen.
 - [ ] Arabic commas. No word of the Quran is cut or typed.
-- [ ] Reduce Motion shows the last scene. In dark mode the line and the names can be read.
+- [ ] Reduce Motion shows the last scene. On a dark sheet the line and the names can be read (4.5 to 1 or more), and nothing dark loses its shape.
 - [ ] iOS and Android have the same numbers. The videos are made.
 - [ ] What was corrected here is right in the other animations too.
 

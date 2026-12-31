@@ -56,7 +56,8 @@ Green ornament artwork is the Figma gold artwork recoloured with the Mushaf's gr
 - Reduce Motion: Bilal and the text, still.
 - DL motion tokens: 100 ms select, 250 ms component change, 400 ms scene change.
 - The Mushaf is gone before its translation shows, so nothing shows through the Quran text.
-- Arabic, light theme only. Screen readers read the sheet's text on the picture.
+- Arabic. The page and its cards are light in both modes. On a dark sheet the words take the sheet's text
+  colour, and what is dark gets a thin light edge. Screen readers read the sheet's text on the picture.
 
 ## Bilal
 Makkah form from the DL (72465:50), 80 × 92, with these changes the requester asked for:
@@ -97,7 +98,7 @@ iOS `QuranSettingsView.swift`, Android `QuranSettings.kt`, a "Quran settings" ro
 catalogues, a share package, pushed to General.
 
 ## Out of scope
-Building the sheet itself, dark theme, English, and changing the sheet's headline.
+Building the sheet itself, a dark Mushaf page, English, and changing the sheet's headline.
 
 ## Known limit
 This Mac has no Java runtime, so the Android version cannot be compiled or run here.

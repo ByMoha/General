@@ -5,6 +5,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
@@ -64,13 +66,17 @@ import kotlin.math.atan2
  * The Quran text is never typed or redrawn: whole words are cut from the Figma Mushaf artwork
  * (Ad-Duha, 1629:85668 and 1797:29052) and only moved and scaled. Words, labels, headers and Bilal's glow
  * are in one image, res/drawable-nodpi/quran_settings_art.png; Bilal, the page, cards, slider and touches
- * are drawn here. Arabic, light theme.
+ * are drawn here. Arabic.
+ *
+ * The page and its cards are light in both modes. What lies on the sheet itself follows dark mode: the words
+ * take the sheet's text colour, and a thin light line keeps the shape of what is dark on it.
  *
  * It repeats for as long as it is on screen. Change [restartKey] to start again from the first frame. It moves
  * by itself for longer than 5 s, so a tap on the picture pauses and resumes it (WCAG 2.2.2). When the system
  * has animations turned off it shows Bilal and the text, still. The touch points are not DL components
  * (Proposed): they are drawn with DL colours. This mirrors the iOS `QuranSettingsView`.
  *
+ * @param dark whether the sheet under it is dark.
  * @param isPlaying pauses and resumes it where it is.
  * @param restartKey change this value to start again from the first frame.
  */
@@ -78,17 +84,19 @@ import kotlin.math.atan2
 fun QuranSettings(
     modifier: Modifier = Modifier,
     theme: NusukBrandTheme = NusukBrandTheme.Gold,
+    dark: Boolean = isSystemInDarkTheme(),
     isPlaying: Boolean = true,
     restartKey: Int = 0,
 ) {
     // The artwork is light, so what is drawn around it uses the light palette in both modes.
     val colors = NusukPalettes.resolve(theme, false)
+    val onDark = if (dark) NusukPalettes.resolve(theme, true).text.heading else null
     val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
     val art = ImageBitmap.imageResource(R.drawable.quran_settings_art)
-    val painter = remember(colors, art) {
+    val painter = remember(colors, onDark, art) {
         // The words are drawn smaller than they are stored: mipmaps keep them smooth.
         art.asAndroidBitmap().setHasMipMap(true)
-        SettingsPainter(colors, art)
+        SettingsPainter(colors, onDark, art)
     }
 
     // Time played so far, in nanoseconds. Pausing keeps it; restarting clears it.
@@ -126,8 +134,13 @@ fun QuranSettings(
 
 private const val MESSAGE = "تحكم في اللغة، تباعد الأسطر، حجم الكلمات، والألوان"
 
-/** Draws one moment of the animation, in the 354-wide units of the Figma frames. It never mirrors. */
-private class SettingsPainter(private val colors: NusukColors, private val art: ImageBitmap) {
+/**
+ * Draws one moment of the animation, in the 354-wide units of the Figma frames. It never mirrors.
+ *
+ * [onDark] is the sheet's text colour when the sheet is dark, for what lies on the sheet itself. It is null on a
+ * light sheet, where the artwork is right as it is.
+ */
+private class SettingsPainter(private val colors: NusukColors, private val onDark: Color?, private val art: ImageBitmap) {
     private val layerPaint = Paint()
 
     /**
@@ -158,7 +171,7 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
             SettingsArt.message.forEachIndexed { n, word ->
                 val start = SettingsSpec.WORDS_IN + SettingsSpec.WORD_STEP * n
                 val shown = SettingsSpec.easeOut(SettingsSpec.ramp(t, start, 0.25f))
-                sprite(word, dy = SettingsSpec.MESSAGE_TOP + 8f * (1f - shown), alpha = shown)
+                sprite(word, dy = SettingsSpec.MESSAGE_TOP + 8f * (1f - shown), alpha = shown, tint = onDark)
             }
         }
     }
@@ -371,7 +384,7 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
     /** The name of a setting, centred under the page. */
     private fun DrawScope.title(name: Sprite, dy: Float) {
         val width = name.w / SettingsArt.PIXELS_PER_UNIT
-        sprite(name, dx = SettingsSpec.WIDTH / 2f - name.x - width / 2f, dy = dy)
+        sprite(name, dx = SettingsSpec.WIDTH / 2f - name.x - width / 2f, dy = dy, tint = onDark)
     }
 
     private fun DrawScope.modeControls(t: Float) {
@@ -443,6 +456,9 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
             val size = Size(102f, 31f)
             drawRoundRect(colors.surface.ivory02, at, size, CornerRadius(15.5f))
             drawRoundRect(colors.button.primarySurface, at, size, CornerRadius(15.5f), alpha = on)
+            onDark?.let {
+                drawRoundRect(it, at, size, CornerRadius(15.5f), Stroke(SettingsSpec.HAIRLINE), alpha = NusukOpacity.Medium * on)
+            }
             sprite(label, dy = 102.4f, alpha = 1f - on)
             sprite(labelOn, dy = 102.4f, alpha = on)
         }
@@ -507,15 +523,15 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         drawRoundRect(colors.surface.illumination, box.topLeft, box.size, radius, line, alpha = selected)
     }
 
-    /** A piece where Figma has it, moved by [dx] and [dy]. */
-    private fun DrawScope.sprite(sprite: Sprite, dx: Float = 0f, dy: Float = 0f, alpha: Float = 1f) =
-        piece(sprite, sprite.x + dx, sprite.y + dy, 1f, alpha)
+    /** A piece where Figma has it, moved by [dx] and [dy]. With a [tint], its shape in that one colour. */
+    private fun DrawScope.sprite(sprite: Sprite, dx: Float = 0f, dy: Float = 0f, alpha: Float = 1f, tint: Color? = null) =
+        piece(sprite, sprite.x + dx, sprite.y + dy, 1f, alpha, tint)
 
     /** A word of the Mushaf with its left edge at [left] and its line's centre at [centre]. */
     private fun DrawScope.word(sprite: Sprite, of: Word, left: Float, centre: Float, scale: Float, alpha: Float = 1f) =
         piece(sprite, left + (sprite.x - of.left) * scale, centre + sprite.y * scale, scale, alpha)
 
-    private fun DrawScope.piece(sprite: Sprite, x: Float, y: Float, scale: Float, alpha: Float) {
+    private fun DrawScope.piece(sprite: Sprite, x: Float, y: Float, scale: Float, alpha: Float, tint: Color? = null) {
         if (alpha <= 0f) return
         val k = scale / SettingsArt.PIXELS_PER_UNIT
         val size = IntSize(sprite.w, sprite.h)
@@ -530,6 +546,7 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
                 dstOffset = IntOffset.Zero,
                 dstSize = size,
                 alpha = alpha,
+                colorFilter = tint?.let { ColorFilter.tint(it) },
                 filterQuality = FilterQuality.Medium,
             )
         }
@@ -548,6 +565,10 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
             drawCircle(
                 ink, ring, touch.landed, alpha = NusukOpacity.Medium * fading, style = Stroke(NusukBorder.Thick.value),
             )
+            onDark?.let { edge ->
+                val thick = NusukBorder.Thick.value
+                drawCircle(edge, ring - thick, touch.landed, alpha = NusukOpacity.Medium * fading, style = Stroke(thick))
+            }
         }
 
         val way = touch.point - touch.tail
@@ -587,6 +608,7 @@ private class SettingsPainter(private val colors: NusukColors, private val art: 
         val x = SettingsSpec.WIDTH / 2
         val y = SettingsSpec.HEIGHT / 2
         drawCircle(colors.surface.ink10, 24f, Offset(x, y), alpha = NusukOpacity.Strong)
+        onDark?.let { drawCircle(it, 24f, Offset(x, y), alpha = NusukOpacity.Medium, style = Stroke(SettingsSpec.HAIRLINE)) }
         drawPath(
             Path().apply {
                 moveTo(x - 6f, y - 9f)
