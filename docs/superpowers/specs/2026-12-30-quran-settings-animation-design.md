@@ -71,7 +71,8 @@ Makkah form from the DL (72465:50), 80 × 92, with these changes the requester a
   spacing) in place of the sheet's "المسافة بين الاسطر" (requester).
 
 The DL's companion rules keep Bilal's motion off spiritual screens. He opens and closes this picture at
-the requester's wish, so this needs the DL team's word.
+the requester's wish. This was confirmed on the DL Advisor's account on 31 December 2026, for feature
+animations only.
 
 ## Video
 `animation/Exports/quran-settings.mp4` plays from the first frame to the end of the rest.

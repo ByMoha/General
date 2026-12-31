@@ -23,7 +23,7 @@ It takes the time it needs: 6 s for one gesture, 28 s for five settings.
 
 ## Where it differs from the other rules
 
-For feature animations only. Everywhere else the rule on the left stands.
+For feature animations only. Everywhere else the rule on the left stands. The first four were confirmed on the DL Advisor's account on 31 December 2026. The times in the last line come from the two animations.
 
 | Rule | In a feature animation |
 |---|---|

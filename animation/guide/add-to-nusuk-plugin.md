@@ -4,11 +4,11 @@ For the chat that releases `nusuk-dl`. Written against DESIGN.md 3.20.1 and plug
 
 On 30 and 31 December 2026 two animations for the app, Bookmark and Quran settings, were corrected on the DL Advisor's account until they were right. The plugin has films and micro-interactions, and nothing for this kind: a moving picture of a real screen, in a sheet or an empty state, that shows a feature. [feature-animation.md](feature-animation.md) is the missing page.
 
-**In this order:** get the answers in 1, add the page (2) and the lines (3), fold in the learnings (4), add the checks (5), then release as usual.
+**In this order:** read what was decided (1), add the page (2) and the lines (3), fold in the learnings (4), add the checks (5), then release as usual.
 
-## 1 · Rules this replaces: ask the DL Advisor first
+## 1 · Rules this replaces: decided
 
-Each request below goes against a written rule. Without a decision on record, the next chat follows the old rule and undoes the work. If an answer is no, change the page before it goes in.
+Each request below goes against a written rule. All four were confirmed on the DL Advisor's account on 31 December 2026, for feature animations only. Everywhere else the written rule stands. Put the decision on record with the release (DL-59, in 3): without it, the next chat follows the old rule and undoes the work.
 
 | | Written today | Asked for | The change |
 |---|---|---|---|
@@ -16,6 +16,8 @@ Each request below goes against a written rule. Without a decision on record, th
 | B | M7 and `companion.md`: Bilal moves on three beats only, never on a spiritual screen | Bilal and the sheet's line open and close the Quran settings animation | A place for him: the opening and the closing of a feature animation. He and the screen are never in one frame |
 | C | `companion.md`: never re-colour him | His eyes must show, so the light on him moves | The light may move. His gold, shape and faces stay the DL's |
 | D | `in-app.md`, TY01: words one by one on the onboarding hero only | The line under him arrives in motion | Also that line |
+
+The page's own table has a fifth line, on times: 600 ms for the ring of a touch, 400 to 700 for Bilal's eyes, 900 for a sheet that rises. It comes from the two animations and was not part of this question.
 
 ## 2 · The page to add
 
@@ -127,7 +129,7 @@ He opens and closes the picture in a sheet that shows him, with the sheet's line
 
 **The decision log**, new line after the one with `- **DL-58** · 31 Dec 2026`
 ~~~text
-- **DL-59** · 31 Dec 2026 · Feature animations are a kind of their own: a moving picture of a real screen, in a sheet or an empty state, that shows a feature or a gesture. For them only, DL-17 gives way: they run past 5 s, rest on the last scene and repeat, with a tap to pause and no Replay button. Bilal may open and close them, with the light off his face. From the corrections on the Bookmark and Quran settings animations, 30 and 31 December.
+- **DL-59** · 31 Dec 2026 · Feature animations are a kind of their own: a moving picture of a real screen, in a sheet or an empty state, that shows a feature or a gesture. For them only, DL-17 gives way: they run past 5 s, rest on the last scene and repeat, with a tap to pause and no Replay button. Bilal may open and close them, with the light off his face, and the line under him arrives word by word. From the corrections on the Bookmark and Quran settings animations, 30 and 31 December. Confirmed on the DL Advisor's account.
 ~~~
 
 If DL-59 is taken, use the next free number everywhere.
@@ -155,7 +157,7 @@ If DL-59 is taken, use the next free number everywhere.
 
 ## 4 · The learnings
 
-They are already on the design system page, so do not add them again: `project/UNRELEASED.md`, the entry of 31 December 2026, 19:11, from the app animations chat. It has 17 rules. Reasons marked *inferred* were not given with the correction: confirm them with the answers to 1.
+They are already on the design system page, so do not add them again: `project/UNRELEASED.md`, the entry of 31 December 2026, 19:11, from the app animations chat. It has 17 rules. Reasons marked *inferred* were not given with the correction: confirm them before they go in as reasons.
 
 ## 5 · Checks to add
 
