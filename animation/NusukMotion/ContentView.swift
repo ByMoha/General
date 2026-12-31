@@ -82,7 +82,7 @@ struct AnimationReviewScreen: View {
                     .frame(width: 220)
             case .bookmark:
                 // The size of the phone in the empty state it is made for.
-                BookmarkHintView(isPlaying: isPlaying, restartID: restartID, replayLabel: "Replay")
+                BookmarkHintView(isPlaying: isPlaying, restartID: restartID)
                     .frame(width: 235)
             case .quranSettings:
                 // The size of the picture in the "Check out new features" sheet.

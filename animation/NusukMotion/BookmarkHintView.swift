@@ -10,9 +10,9 @@ import SwiftUI
 /// (`BookmarkMushaf`, `BookmarkMushafSaved`, `BookmarkSheet`, `BookmarkSheetSaved`); the Quran
 /// text is the Mushaf artwork itself and is never redrawn. They show the light theme in Arabic.
 ///
-/// It plays once and rests on the bookmarked verse. Change `restartID` to play it again, or give a
-/// `replayLabel` to show a replay button under the picture. With Reduce Motion it shows that last
-/// frame, still, and there is nothing to replay.
+/// It rests on the bookmarked verse, then repeats, for as long as it is on screen. Change `restartID` to
+/// start again from the first frame. It moves by itself for longer than 5 s, so a tap on the picture pauses
+/// and resumes it (WCAG 2.2.2). With Reduce Motion it shows the bookmarked verse, still.
 /// The phone frame and the touch point are not DL components (Proposed): they are drawn with
 /// DL colours, radii and opacities.
 struct BookmarkHintView: View {
@@ -21,53 +21,20 @@ struct BookmarkHintView: View {
     var isPlaying: Bool = true
     /// Change this value to start again from the first frame.
     var restartID: Int = 0
-    /// Text of the replay button, already localized. The button appears under the picture once it has
-    /// played; its space is kept from the start, so nothing moves. `nil` leaves it out.
-    var replayLabel: String? = nil
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Time already played before the last pause, and when the current run began.
     @State private var banked: TimeInterval = 0
     @State private var resumedAt: Date?
-    /// True once it has played: the timeline stops asking for frames.
-    @State private var finished = false
+    /// Paused by a tap on the picture.
+    @State private var tapPaused = false
 
     var body: some View {
-        if let replayLabel, !reduceMotion {
-            VStack(spacing: NusukSpace.xs) {
-                picture
-                replayButton(replayLabel)
-            }
-        } else {
-            picture
-        }
-    }
-
-    private func replayButton(_ label: String) -> some View {
-        let colors = NusukColors.resolve(theme, dark: colorScheme == .dark)
-        return Button(action: restart) {
-            Text(label)
-                .font(.system(size: NusukType.notes1Regular.size))
-                .foregroundStyle(colors.button.secondaryContent)
-                .padding(.horizontal, NusukButton.paddingMd)
-                .frame(minHeight: NusukButton.heightMd)
-                .background(colors.button.secondarySurface, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .opacity(finished ? 1 : 0)
-        .disabled(!finished)
-        .accessibilityHidden(!finished)
-        // DL `ui` token, ease-out, to arrive; it leaves at once when tapped.
-        .animation(finished ? Animation.timingCurve(0, 0, 0.2, 1, duration: 0.25) : nil, value: finished)
-    }
-
-    private var picture: some View {
         // The exported screens are light, so the overlays use the light palette in both modes.
         let colors = NusukColors.resolve(theme, dark: false)
-        let running = isPlaying && !reduceMotion && !finished
+        let running = isPlaying && !tapPaused && !reduceMotion
 
-        return Color.clear
+        Color.clear
             .aspectRatio(Spec.canvas, contentMode: .fit)
             .overlay {
                 GeometryReader { proxy in
@@ -77,13 +44,16 @@ struct BookmarkHintView: View {
                     }
                 }
             }
+            .overlay { if tapPaused { pausedBadge(colors) } }
             // A picture of the screen: it never mirrors.
             .environment(\.layoutDirection, .leftToRight)
-            .accessibilityHidden(true)
-            .onAppear {
-                // Coming back to the screen after it finished plays it again.
-                if finished { restart() } else if running { resumedAt = .now }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if !reduceMotion && isPlaying { tapPaused.toggle() }
             }
+            .accessibilityHidden(true)
+            // Coming back to the screen starts it again.
+            .onAppear(perform: restart)
             .onChange(of: running) { _, now in
                 if now {
                     resumedAt = .now
@@ -93,36 +63,25 @@ struct BookmarkHintView: View {
                 }
             }
             .onChange(of: restartID) { restart() }
-            .task(id: Run(isRunning: running, restartID: restartID)) {
-                if running { await finishWhenDone() }
-            }
     }
 
     private func elapsed(at date: Date) -> TimeInterval {
         banked + (resumedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0)
     }
 
-    private struct Run: Equatable {
-        var isRunning: Bool
-        var restartID: Int
-    }
-
     private func restart() {
         banked = 0
+        tapPaused = false
         resumedAt = isPlaying && !reduceMotion ? .now : nil
-        finished = false
     }
 
-    /// Waits out what is left to play. Cancelled when it is paused, restarted or leaves the screen.
-    private func finishWhenDone() async {
-        while !Task.isCancelled {
-            let left = Spec.end - elapsed(at: .now)
-            if left <= 0 {
-                finished = true
-                return
-            }
-            try? await Task.sleep(for: .seconds(left))
-        }
+    /// Says that a tap will play it again.
+    private func pausedBadge(_ colors: NusukColors) -> some View {
+        Image(systemName: "play.fill")
+            .font(.system(size: 16))
+            .foregroundStyle(colors.surface.white01)
+            .frame(width: 40, height: 40)
+            .background(colors.surface.ink10.opacity(NusukOpacity.strong), in: Circle())
     }
 
     /// The phone: its body, the screen inside it, and the fade at the bottom.
@@ -167,7 +126,7 @@ struct BookmarkHintView: View {
 
             // The finger on the verse stays on the page: the sheet rises over it.
             if let touch = frame.touch, touch.onPage {
-                touchPoint(touch, color: colors.text.heading, scale: scale)
+                touchPoint(touch, colors: colors, scale: scale)
             }
 
             ZStack {
@@ -178,29 +137,43 @@ struct BookmarkHintView: View {
             .offset(y: sheetTop)
 
             if let touch = frame.touch, !touch.onPage {
-                touchPoint(touch, color: colors.text.heading, scale: scale)
+                touchPoint(touch, colors: colors, scale: scale)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
     }
 
-    private func touchPoint(_ touch: Spec.Touch, color: Color, scale: CGFloat) -> some View {
+    /// A finger. A ring leaves it when it lands.
+    private func touchPoint(_ touch: Spec.Touch, colors: NusukColors, scale: CGFloat) -> some View {
+        let ink = colors.text.heading
         let diameter = Spec.touchDiameter * scale
+        let ring = diameter * Spec.ringSize(touch.pulse)
+
         return ZStack {
-            Circle().fill(color.opacity(NusukOpacity.focus))
-            Circle().strokeBorder(color.opacity(NusukOpacity.disabled), lineWidth: NusukBorder.medium)
-            // Fills round while the finger stays down: the press is a long one.
-            Circle()
-                .trim(from: 0, to: touch.hold)
-                .stroke(color, style: StrokeStyle(lineWidth: NusukBorder.thick, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(-NusukSpace.xxs)
-                .opacity(touch.hold > 0 ? 1 : 0)
+            Circle().fill(ink.opacity(NusukOpacity.focus))
+                .overlay { Circle().stroke(ink.opacity(NusukOpacity.medium), lineWidth: NusukBorder.thick) }
+                .frame(width: ring, height: ring)
+                .opacity(touch.pulse > 0 ? 1 - touch.pulse : 0)
+
+            ZStack {
+                // Dark with a white edge inside, so that it shows on the text, the dimmed page and the sheet.
+                Circle().fill(ink.opacity(Spec.touchFill))
+                Circle().stroke(ink.opacity(NusukOpacity.medium), lineWidth: NusukBorder.thin)
+                Circle().inset(by: NusukBorder.medium)
+                    .stroke(colors.surface.white01.opacity(NusukOpacity.strong), lineWidth: NusukBorder.thick)
+                // Fills round while the finger stays down: the press is a long one.
+                Circle()
+                    .trim(from: 0, to: touch.hold)
+                    .stroke(ink, style: StrokeStyle(lineWidth: NusukBorder.thick, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(-NusukSpace.xxs)
+                    .opacity(touch.hold > 0 ? 1 : 0)
+            }
+            .frame(width: diameter, height: diameter)
+            .scaleEffect(touch.scale)
+            .opacity(touch.opacity)
         }
-        .frame(width: diameter, height: diameter)
-        .scaleEffect(touch.scale)
-        .opacity(touch.opacity)
         .position(x: touch.point.x * scale, y: touch.point.y * scale)
     }
 }
@@ -223,7 +196,8 @@ private enum Spec {
     static let sheetTop: CGFloat = 71
     static let sheetStart: CGFloat = 480
     static let sheetHeight: CGFloat = 400
-    static let touchDiameter: CGFloat = 48
+    static let touchDiameter: CGFloat = 56
+    static let touchFill = 0.24
 
     // Where the finger goes, in screen units.
     static let verse = CGPoint(x: 80, y: 309)             // verse 21 of Al-Layl, the last on its line
@@ -240,14 +214,20 @@ private enum Spec {
     static let sheetDown: Double = 0.4      // DL `page` token
     /// From a touch appearing to the finger being down.
     static let tapDown: Double = 0.5
-    /// The sheet has gone: it rests on the bookmarked verse. What moves runs from `pressAt` to here,
-    /// 4.9 s: motion that starts by itself stops within 5 s (M10, WCAG 2.2.2).
+    /// The ring that leaves a touch when it lands.
+    static let ring: Double = 0.6
+    /// The sheet has gone: it rests on the bookmarked verse, the bookmark fades, and it goes round.
     static let end: Double = closeAt + tapDown + sheetDown
+    static let rest: Double = 5
+    static let reset: Double = 0.4
+    static let cycle: Double = end + rest + reset + 0.4
 
     struct Touch {
         var point: CGPoint
         var opacity: Double
         var scale: Double
+        /// How far the ring that left it when it landed has gone, from 0 to 1.
+        var pulse: Double
         /// 0…1 while a long press is held; 0 for a tap.
         var hold: Double
         /// True for the touch on the verse, which is under the sheet.
@@ -266,8 +246,8 @@ private enum Spec {
         static let rest = Frame(saved: 1, sheet: 0, chipSaved: 1, touch: nil)
     }
 
-    static func frame(at t: TimeInterval) -> Frame {
-        if t >= end { return .rest }
+    static func frame(at elapsed: TimeInterval) -> Frame {
+        let t = elapsed.truncatingRemainder(dividingBy: cycle)
         let chipDown = chipAt + tapDown
         let closeDown = closeAt + tapDown
 
@@ -276,18 +256,19 @@ private enum Spec {
         let down = bezier(0.4, 0, 1, 1, at: ramp(t, closeDown, sheetDown))
 
         let chipSaved = ramp(t, chipDown, 0.25)
+        // The verse changes under the sheet, with the chip, and goes back at the end of the rest.
+        let saved = chipSaved * (1 - ramp(t, end + rest, reset))
 
         let touch = gesture(t, at: pressAt, hold: pressHold, point: verse)
             ?? gesture(t, at: chipAt, hold: 0, point: chip)
             ?? gesture(t, at: closeAt, hold: 0, point: close)
 
-        // The verse changes under the sheet, with the chip.
-        return Frame(saved: chipSaved, sheet: up * (1 - down), chipSaved: chipSaved, touch: touch)
+        return Frame(saved: saved, sheet: up * (1 - down), chipSaved: chipSaved, touch: touch)
     }
 
-    /// One touch: the point fades in, presses, holds for `hold`, lifts and fades out.
+    /// One touch: the point fades in, presses, holds for `hold`, lifts and fades out. Its ring leaves as it lands.
     private static func gesture(_ t: Double, at start: Double, hold: Double, point: CGPoint) -> Touch? {
-        let end = start + 0.9 + hold
+        let end = start + max(0.9 + hold, tapDown + ring)
         guard t >= start, t < end else { return nil }
         let appear = ramp(t, start, 0.25)
         let press = ramp(t, start + 0.35, 0.15)
@@ -297,10 +278,14 @@ private enum Spec {
             point: point,
             opacity: appear * (1 - leave),
             scale: 1 - 0.15 * (press - lift),
+            pulse: ramp(t, start + tapDown, ring),
             hold: hold > 0 ? ramp(t, start + tapDown, hold) * (1 - lift) : 0,
             onPage: hold > 0
         )
     }
+
+    /// The ring grows from the edge of the pressed finger, with the DL ease-out. In sizes of the finger.
+    static func ringSize(_ pulse: Double) -> Double { 0.85 + 0.95 * bezier(0, 0, 0.2, 1, at: pulse) }
 
     /// 0 before `start`, 1 after `start + duration`, linear between.
     private static func ramp(_ t: Double, _ start: Double, _ duration: Double) -> Double {

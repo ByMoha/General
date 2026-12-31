@@ -49,6 +49,7 @@ rmdir "$WORK/Bookmark-animation/android/drawable"
 cat >> "$WORK/Bookmark-animation/README.md" <<TXT
 
 Bookmark: the four layers are PNG exports of the Figma screens (light theme, Arabic), at 2x.
+It rests on the bookmarked verse at the end for 5 seconds, then repeats. A tap pauses and resumes it.
 On Android put android/drawable-nodpi/*.png in res/drawable-nodpi.
 If the screens change in Figma, export them again; nothing in the code needs to change
 unless the verse, the chip or the close button moved (see the Spec at the bottom of each file).

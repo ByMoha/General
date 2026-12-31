@@ -20,14 +20,14 @@ func rgb(_ h: UInt32, _ al: CGFloat = 1) -> CGColor {
 // Same numbers as BookmarkHintView.swift › Spec.
 let screenW = 402.0, screenH = 438.0, bezel = 17.5, rim = 3.0, radius = 54.0, fadeFrom = 0.86
 let canvasW = screenW + bezel * 2, canvasH = screenH + bezel
-let sheetTop = 71.0, sheetStart = 480.0, sheetHeight = 400.0, touchD = 48.0
+let sheetTop = 71.0, sheetStart = 480.0, sheetHeight = 400.0, touchD = 56.0, touchFill = 0.24
 let verse = CGPoint(x: 80, y: 309), chip = CGPoint(x: 333, y: sheetTop + 177), close = CGPoint(x: 40, y: sheetTop + 41)
 let pressAt = 0.8, pressHold = 0.5, sheetUpAt = 1.7, sheetUp = 0.9, chipAt = 3.2, closeAt = 4.8, sheetDown = 0.4
-let rest = 5.0, tapDown = 0.5, reset = 0.4
+let rest = 5.0, tapDown = 0.5, ring = 0.6, reset = 0.4
 let restUntil = closeAt + tapDown + sheetDown + rest
 let cycle = restUntil + reset + 0.4
 
-struct Touch { var p: CGPoint; var opacity, scale, hold: Double; var onPage: Bool }
+struct Touch { var p: CGPoint; var opacity, scale, pulse, hold: Double; var onPage: Bool }
 struct Frame { var saved, sheet, chipSaved: Double; var touch: Touch? }
 func ramp(_ t: Double, _ s: Double, _ d: Double) -> Double { min(1, max(0, (t - s) / d)) }
 func bezier(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, _ x: Double) -> Double {
@@ -37,10 +37,10 @@ func bezier(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, _ x: Double)
     return v(y1, y2, (lo + hi) / 2)
 }
 func gesture(_ t: Double, _ start: Double, _ hold: Double, _ p: CGPoint) -> Touch? {
-    guard t >= start, t < start + 0.9 + hold else { return nil }
+    guard t >= start, t < start + max(0.9 + hold, tapDown + ring) else { return nil }
     let appear = ramp(t, start, 0.25), press = ramp(t, start + 0.35, 0.15)
     let lift = ramp(t, start + tapDown + hold, 0.15), leave = ramp(t, start + 0.65 + hold, 0.25)
-    return Touch(p: p, opacity: appear * (1 - leave), scale: 1 - 0.15 * (press - lift),
+    return Touch(p: p, opacity: appear * (1 - leave), scale: 1 - 0.15 * (press - lift), pulse: ramp(t, start + tapDown, ring),
                  hold: hold > 0 ? ramp(t, start + tapDown, hold) * (1 - lift) : 0, onPage: hold > 0)
 }
 func frame(_ t: Double) -> Frame {
@@ -55,7 +55,7 @@ let s = Double(W) / canvasW                 // pixels per screen unit
 let H = Int((canvasH * s).rounded())
 let pt = Double(W) / 235.0                  // pixels per point at the 235-point size
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
-let ink: UInt32 = 0x070808, mist: UInt32 = 0xCBCCCD
+let ink: UInt32 = 0x070808, mist: UInt32 = 0xCBCCCD, white: UInt32 = 0xFFFFFF
 
 func draw(_ f: Frame, background: CGColor?) -> CGImage {
     let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -69,12 +69,22 @@ func draw(_ f: Frame, background: CGColor?) -> CGImage {
     }
     func touch(_ t: Touch) {
         c.saveGState()
-        c.translateBy(x: t.p.x * s, y: t.p.y * s); c.scaleBy(x: t.scale, y: t.scale)
+        c.translateBy(x: t.p.x * s, y: t.p.y * s)
         let r = touchD * s / 2
-        c.setFillColor(rgb(ink, 0.12 * t.opacity)); c.fillEllipse(in: CGRect(x: -r, y: -r, width: 2*r, height: 2*r))
-        let b = 1.5 * pt
-        c.setStrokeColor(rgb(ink, 0.38 * t.opacity)); c.setLineWidth(b)
-        c.strokeEllipse(in: CGRect(x: -r + b/2, y: -r + b/2, width: 2*r - b, height: 2*r - b))
+        func circle(_ r: Double) -> CGRect { CGRect(x: -r, y: -r, width: 2*r, height: 2*r) }
+        func line(_ r: Double, _ color: UInt32, _ alpha: Double, _ width: Double) {
+            c.setStrokeColor(rgb(color, alpha)); c.setLineWidth(width * pt); c.strokeEllipse(in: circle(r))
+        }
+        // The ring that leaves the finger when it lands.
+        if t.pulse > 0, t.pulse < 1 {
+            let out = r * (0.85 + 0.95 * bezier(0, 0, 0.2, 1, t.pulse)), fading = 1 - t.pulse
+            c.setFillColor(rgb(ink, 0.12 * fading)); c.fillEllipse(in: circle(out))
+            line(out, ink, 0.5 * fading, 2)
+        }
+        c.scaleBy(x: t.scale, y: t.scale)
+        c.setFillColor(rgb(ink, touchFill * t.opacity)); c.fillEllipse(in: circle(r))
+        line(r, ink, 0.5 * t.opacity, 1)
+        line(r - 1.5 * pt, white, 0.9 * t.opacity, 2)
         if t.hold > 0 {
             let ring = r + 4 * pt
             c.setStrokeColor(rgb(ink, t.opacity)); c.setLineWidth(2 * pt); c.setLineCap(.round)
@@ -120,7 +130,7 @@ var times: [(t: Double, dur: Double)] = []
 var lastKey = ""
 for i in 0..<Int((cycle * fps).rounded()) {
     let t = Double(i) / fps, f = frame(t)
-    let key = String(format: "%.4f %.4f %.4f ", f.saved, f.sheet, f.chipSaved) + (f.touch.map { String(format: "%.0f %.0f %.4f %.4f %.4f", $0.p.x, $0.p.y, $0.opacity, $0.scale, $0.hold) } ?? "-")
+    let key = String(format: "%.4f %.4f %.4f ", f.saved, f.sheet, f.chipSaved) + (f.touch.map { String(format: "%.0f %.0f %.4f %.4f %.4f %.4f", $0.p.x, $0.p.y, $0.opacity, $0.scale, $0.pulse, $0.hold) } ?? "-")
     if key == lastKey { times[times.count - 1].dur += 1 / fps } else { times.append((t, 1 / fps)); lastKey = key }
 }
 func write(_ path: String, _ type: UTType, background: CGColor?) {
