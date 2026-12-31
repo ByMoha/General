@@ -68,8 +68,7 @@ struct AnimationReviewScreen: View {
     @State private var restartID = 0
 
     var body: some View {
-        let dark = colorScheme == .dark
-        let colors = NusukColors.resolve(.gold, dark: dark)
+        let colors = NusukColors.resolve(.gold, dark: colorScheme == .dark)
 
         ZStack {
             colors.surface.screenBk.ignoresSafeArea()
@@ -110,7 +109,8 @@ struct AnimationReviewScreen: View {
                     Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
                         .frame(maxWidth: .infinity)
                         .frame(height: NusukButton.heightLr)
-                        .foregroundStyle(dark ? colors.button.primaryContentOnDark : colors.button.primaryContent)
+                        // Not `button.primaryContent`: it stays white on the white button of dark mode (DL known issue C7).
+                        .foregroundStyle(colors.surface.white01)
                         .background(colors.button.primarySurface, in: Capsule())
                 }
 

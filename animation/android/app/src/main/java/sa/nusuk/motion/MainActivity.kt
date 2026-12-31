@@ -199,7 +199,8 @@ fun ReviewScreen(item: CatalogItem, onBack: () -> Unit) {
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.button.primarySurface,
-                    contentColor = if (dark) colors.button.primaryContentOnDark else colors.button.primaryContent,
+                    // Not `button.primaryContent`: it stays white on the white button of dark mode (DL known issue C7).
+                    contentColor = colors.surface.white01,
                 ),
             ) {
                 Text(
